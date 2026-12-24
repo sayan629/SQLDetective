@@ -2,7 +2,7 @@
 
 Every Query Reveals a Clue.
 
-Phase 1 established the application shell. Phase 2 completes the landing page and adds sign-in, account creation, and password reset previews. Account forms validate locally and do not save or send credentials. Cases and query execution are not available yet.
+Phase 1 established the application shell. Phase 2 completed the landing page and added sign-in, account creation, and password reset previews. Phase 3 adds a dashboard populated with fictional sample data. Phase 4 adds a filterable case archive, detailed case briefings, and an investigation handoff preview. Account forms validate locally and do not save or send credentials. Cases and query execution are not available yet.
 
 ## Local setup
 

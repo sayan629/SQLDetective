@@ -11,3 +11,11 @@ The responsive application shell, visual system, static field briefing, and erro
 The landing page includes a closing invitation. Sign-in, account creation, and password reset pages provide an accessible preview of account entry. The forms validate locally and display a clear message that accounts are not active. They do not send or save credentials.
 
 Case gameplay, SQL execution, and real authentication are unavailable. Real authentication is planned for Phase 10.
+
+## Phase 3
+
+The detective dashboard previews profile rank, XP progression, featured and available cases, an in-progress case, completed cases, a daily challenge prompt, and achievements. All values are fictional sample data. Interactive case play is still unavailable.
+
+## Phase 4
+
+The case archive contains fictional murder mysteries with four difficulty levels and sample statuses. Search and filters run locally. Each case has a briefing with incident, victim, objectives, and evidence overview. The Start Investigation action leads to a handoff preview until the SQL workspace is implemented.
