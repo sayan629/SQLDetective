@@ -23,6 +23,21 @@ import {
   type SqlEditorHandle,
 } from "@/components/investigation/sql-editor";
 import { Reveal } from "@/components/shared/reveal";
+import { getCaseObjectives } from "@/data/objectives";
+import { getCaseHints, getObjectiveHints } from "@/data/hints";
+import { createHintProgress, revealHint } from "@/lib/hints/progression";
+import { HintPanel } from "@/components/investigation/hint-panel";
+import {
+  createProgress,
+  getObjectiveStatus,
+  isCaseSolved,
+  submitObjectiveResult,
+} from "@/lib/objectives/validation";
+import type { ObjectiveFeedback } from "@/types/objectives";
+import {
+  ObjectiveCheck,
+  ObjectivePanel,
+} from "@/components/investigation/objective-panel";
 
 type HistoryEntry = { query: string; at: number };
 const START_QUERY = "SELECT * FROM suspects ORDER BY id LIMIT 10";
@@ -153,6 +168,11 @@ function ResultsPanel({
 }
 
 export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
+  const objectives = useMemo(
+    () => getCaseObjectives(caseFile.id),
+    [caseFile.id],
+  );
+  const caseHints = useMemo(() => getCaseHints(caseFile.id), [caseFile.id]);
   const engineRef = useRef<BrowserSqlEngine | null>(null);
   const editorRef = useRef<SqlEditorHandle | null>(null);
   const busyRef = useRef(false);
@@ -166,6 +186,20 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
   const historyRef = useRef<HistoryEntry[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(285);
+  const [progress, setProgress] = useState(() => createProgress(caseFile.id));
+  const [selectedObjectiveId, setSelectedObjectiveId] = useState(
+    objectives[0]?.id ?? "",
+  );
+  const [feedback, setFeedback] = useState<ObjectiveFeedback | null>(null);
+  const [hintProgress, setHintProgress] = useState(() =>
+    createHintProgress(caseFile.id),
+  );
+  const selectedObjective =
+    objectives.find((objective) => objective.id === selectedObjectiveId) ??
+    objectives[0];
+  const selectedHints = selectedObjective
+    ? getObjectiveHints(caseHints, selectedObjective.id)
+    : [];
   const schema = useMemo(
     () =>
       Object.fromEntries(
@@ -240,6 +274,7 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
     setQueryError("");
     setResult(null);
     setDuration(null);
+    setFeedback(null);
     const entry = { query, at: Date.now() };
     const nextHistory = [
       entry,
@@ -272,6 +307,24 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
     editorRef.current?.setValue("");
     setQueryError("");
   }, []);
+  const checkResult = () => {
+    if (!result || !selectedObjective || status !== "ready") return;
+    const next = submitObjectiveResult(
+      selectedObjective,
+      objectives,
+      progress,
+      result,
+    );
+    setProgress(next.progress);
+    setFeedback(next);
+    if (next.outcome === "correct") {
+      const upcoming = objectives.find(
+        (objective) =>
+          getObjectiveStatus(objective, next.progress) === "available",
+      );
+      if (upcoming) setSelectedObjectiveId(upcoming.id);
+    }
+  };
   const clearHistory = () => {
     sessionStorage.removeItem(historyKey(caseFile.id));
     historyRef.current = [];
@@ -314,7 +367,9 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
               {caseFile.difficulty}
             </span>
             <span className="case-status status-in-progress">
-              Session in progress
+              {isCaseSolved(objectives, progress)
+                ? "Case complete · this session"
+                : "Session in progress"}
             </span>
             <span>Local session · progress not saved</span>
           </div>
@@ -355,19 +410,17 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                 Victim <strong>{caseFile.victim.name}</strong>
               </div>
             </section>
-            <section className="workspace-sidebar-section">
-              <div className="workspace-sidebar-heading">
-                <h2>Objectives</h2>
-              </div>
-              <ol className="workspace-objectives">
-                {caseFile.objectives.map((item, index) => (
-                  <li key={item}>
-                    <span>0{index + 1}</span>
-                    {item}
-                  </li>
-                ))}
-              </ol>
-            </section>
+            {objectives.length > 0 && (
+              <ObjectivePanel
+                objectives={objectives}
+                progress={progress}
+                selectedId={selectedObjectiveId}
+                onSelect={(id) => {
+                  setSelectedObjectiveId(id);
+                  setFeedback(null);
+                }}
+              />
+            )}
             <SchemaExplorer tables={tables} />
           </aside>
         )}
@@ -485,6 +538,32 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                 status={status}
                 duration={duration}
               />
+              {selectedObjective && (
+                <ObjectiveCheck
+                  objective={selectedObjective}
+                  progress={progress}
+                  feedback={feedback}
+                  canCheck={
+                    result !== null && !queryError && status === "ready"
+                  }
+                  onCheck={checkResult}
+                />
+              )}
+              {selectedObjective && selectedHints.length > 0 && (
+                <HintPanel
+                  hints={selectedHints}
+                  progress={hintProgress}
+                  onReveal={(hintId) => {
+                    const next = revealHint(
+                      hintProgress,
+                      selectedHints,
+                      hintId,
+                    );
+                    if (next.outcome === "revealed")
+                      setHintProgress(next.progress);
+                  }}
+                />
+              )}
             </Reveal>
           )}
           <section

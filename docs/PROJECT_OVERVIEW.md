@@ -27,3 +27,11 @@ The browser SQL engine uses DuckDB-WASM 1.32.0. Two Beginner cases have isolated
 ## Phase 6
 
 The two seeded Beginner cases now open an interactive investigation workspace with CodeMirror, a case reference sidebar, database schema explorer, read-only SQL execution, results, error states, and tab-session query history. Other cases retain an informative dataset-unavailable page.
+
+## Phase 7
+
+The Silent Platform and Harbor Lights each have three playable SQL objectives. Players run a query, then explicitly check its structured result against the selected objective. Correct discoveries reveal evidence and unlock the next step. All mandatory discoveries complete the case for the current view. Progress is not saved; dashboard and catalog statuses remain preview data.
+
+## Phase 8
+
+Each playable objective has three optional hints: a gentle nudge, SQL concept guidance, and stronger table and column guidance. Players reveal them one at a time. Previously revealed hints remain visible when switching objectives during the same workspace view. The panel can be collapsed while editing. Hint use is tracked only in memory and has no effect on validation or completion. XP awards and real account integration remain unavailable.

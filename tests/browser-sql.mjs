@@ -144,6 +144,148 @@ try {
   }
   await openCase("silent-platform");
   console.log("PASS editor, engine initialization, schema explorer");
+  const clickCheck = async () => {
+    const previous = await evaluate(
+      "document.querySelector('.objective-feedback')?.textContent || ''",
+    );
+    await evaluate(
+      "document.querySelector('.objective-check-actions button').click()",
+    );
+    return until(
+      `document.querySelector('.objective-feedback')?.textContent !== ${JSON.stringify(previous)} && document.querySelector('.objective-feedback')?.textContent`,
+    );
+  };
+  const revealAllHints = async (expectedSessionTotal) => {
+    assert.equal(
+      await evaluate("document.querySelectorAll('.hint-level').length"),
+      3,
+    );
+    for (let level = 1; level <= 3; level++) {
+      assert.equal(
+        await evaluate(
+          "document.querySelectorAll('.hint-reveal-button').length",
+        ),
+        1,
+      );
+      await evaluate("document.querySelector('.hint-reveal-button').click()");
+      await until(
+        `document.querySelectorAll('.hint-revealed-content').length === ${level}`,
+      );
+    }
+    assert.match(
+      await evaluate("document.querySelector('.hint-complete').textContent"),
+      /All hints/,
+    );
+    assert.match(
+      await evaluate(
+        "document.querySelector('.hint-toggle small').textContent",
+      ),
+      new RegExp(`${expectedSessionTotal} this session`),
+    );
+  };
+  assert.equal(
+    await evaluate("document.querySelectorAll('.objective-choice').length"),
+    3,
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('.objective-choice:disabled').length",
+    ),
+    2,
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('.hint-revealed-content').length",
+    ),
+    0,
+  );
+  assert.equal(
+    await evaluate("document.querySelectorAll('.hint-reveal-button').length"),
+    1,
+  );
+  await revealAllHints(3);
+  await evaluate("document.querySelector('.hint-toggle').click()");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.hint-toggle').getAttribute('aria-expanded')",
+    ),
+    "false",
+  );
+  await evaluate("document.querySelector('.hint-toggle').click()");
+  await until(
+    "document.querySelectorAll('.hint-revealed-content').length === 3",
+  );
+  await runSql(
+    "SELECT s.name, COUNT(*) AS visits FROM access_logs a JOIN suspects s ON a.person_id=s.id WHERE a.location_id=2 GROUP BY s.name HAVING COUNT(*)=2",
+  );
+  assert.match(await clickCheck(), /Discovery confirmed/);
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('.objective-choice:disabled').length",
+    ),
+    1,
+  );
+  await evaluate("document.querySelectorAll('.objective-choice')[0].click()");
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('.hint-revealed-content').length",
+    ),
+    3,
+  );
+  await evaluate("document.querySelectorAll('.objective-choice')[1].click()");
+  await until(
+    "document.querySelectorAll('.hint-revealed-content').length === 0",
+  );
+  const failedObjectiveQuery = await runSql(
+    "SELECT missing_column FROM evidence",
+  );
+  assert.match(failedObjectiveQuery.error, /missing_column/i);
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('.objective-choice small').item(0).textContent",
+    ),
+    "Complete",
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.objective-check-actions button').disabled",
+    ),
+    true,
+  );
+  await runSql(
+    "SELECT e.label, s.name FROM evidence e JOIN suspects s ON e.suspect_id=s.id WHERE e.id=1",
+  );
+  assert.match(await clickCheck(), /Incomplete evidence/);
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('.objective-choice small').item(1).textContent",
+    ),
+    "Available",
+  );
+  await revealAllHints(6);
+  await runSql(
+    "SELECT s.name, e.label FROM evidence e JOIN suspects s ON e.suspect_id=s.id WHERE e.location_id=2 ORDER BY e.id DESC",
+  );
+  assert.match(await clickCheck(), /Discovery confirmed/);
+  await revealAllHints(9);
+  await runSql(
+    "SELECT e.label, s.name FROM evidence e JOIN suspects s ON e.suspect_id=s.id WHERE e.kind='Digital'",
+  );
+  assert.match(await clickCheck(), /Case complete/);
+  assert.match(
+    await evaluate(
+      "document.querySelector('.workspace-case-meta').textContent",
+    ),
+    /Case complete/,
+  );
+  await evaluate("document.querySelectorAll('.objective-choice')[0].click()");
+  assert.match(await clickCheck(), /Already recorded/);
+  console.log(
+    "PASS silent-platform result validation, progression, evidence, repeat, completion",
+  );
+  console.log(
+    "PASS silent-platform all hint levels, collapse, and objective history",
+  );
   const queries = [
     ["SELECT", "SELECT name FROM suspects LIMIT 1", "Iris Chen"],
     [
@@ -252,6 +394,27 @@ try {
     (target) => target.type === "worker",
   ).length;
   await openCase("harbor");
+  assert.equal(
+    await evaluate("document.querySelectorAll('.objective-choice').length"),
+    3,
+  );
+  await revealAllHints(3);
+  await runSql(
+    "SELECT s.name FROM access_logs a JOIN locations l ON l.id=a.location_id JOIN suspects s ON s.id=a.person_id WHERE l.name='Pier 14'",
+  );
+  assert.match(await clickCheck(), /Discovery confirmed/);
+  await revealAllHints(6);
+  await runSql(
+    "SELECT e.label, s.name FROM evidence e JOIN suspects s ON s.id=e.suspect_id WHERE e.kind IN ('Physical','Document')",
+  );
+  assert.match(await clickCheck(), /Discovery confirmed/);
+  await revealAllHints(9);
+  await runSql(
+    "SELECT e.label, s.name FROM evidence e JOIN suspects s ON s.id=e.suspect_id WHERE e.kind='Digital'",
+  );
+  assert.match(await clickCheck(), /Case complete/);
+  console.log("PASS harbor result validation and case completion");
+  console.log("PASS harbor all hint levels and session tracking");
   const harbor = await runSql("SELECT name FROM victims");
   assert.equal(harbor.rows[0]?.[0], "Darren Pike");
   const noLeak = await runSql(
@@ -298,6 +461,32 @@ try {
       dimensions.scrollWidth <= dimensions.viewport,
       `${label} horizontal overflow`,
     );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.workspace-objective-check') !== null",
+      ),
+      true,
+    );
+    assert.equal(
+      await evaluate("document.querySelector('.workspace-hints') !== null"),
+      true,
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.objective-check-actions button') !== null",
+      ),
+      true,
+    );
+    if (label === "mobile") {
+      await until("document.querySelector('.workspace-sidebar') === null");
+      await evaluate(
+        "document.querySelector('.workspace-toolbar .icon-button').click()",
+      );
+      assert.equal(
+        await evaluate("document.querySelectorAll('.objective-choice').length"),
+        3,
+      );
+    }
     if (label === "mobile" || label === "desktop") {
       const shot = await call("Page.captureScreenshot", { format: "png" });
       writeFileSync(

@@ -20,7 +20,7 @@ export default async function InvestigationPage({
   const file = getCaseFile((await params).caseId);
   if (!file || file.status === "locked") notFound();
   if (hasInvestigationDataset(file.id))
-    return <InvestigationWorkspace caseFile={file} />;
+    return <InvestigationWorkspace key={file.id} caseFile={file} />;
   return (
     <main id="main" className="container handoff-page">
       <div className="section-kicker">

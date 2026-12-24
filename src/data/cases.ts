@@ -88,20 +88,20 @@ export const caseFiles: readonly CaseFile[] = [
         "Jonah Reed collapsed on platform six after the final service. A passenger manifest and the station clock disagree about who remained inside.",
     },
     objectives: [
-      "Compare the last-train manifest with platform sightings",
-      "Find the missing hour in the station log",
-      "Identify the person with access to Jonah's office",
+      "Trace office access",
+      "Connect the office evidence",
+      "Follow the signal trail",
     ],
     evidence: [
       {
-        name: "Train manifest",
-        description: "Final service passenger records",
-        records: 24,
+        name: "Access logs",
+        description: "Recorded station movements",
+        records: 5,
       },
       {
-        name: "Platform log",
-        description: "Recorded staff movements",
-        records: 16,
+        name: "Evidence register",
+        description: "Exhibits collected around the terminal",
+        records: 4,
       },
     ],
   },
@@ -169,13 +169,21 @@ export const caseFiles: readonly CaseFile[] = [
         "Darren Pike was found beside a sealed container at dawn. Shift handovers place two people at the pier after it closed.",
     },
     objectives: [
-      "Rebuild the overnight shift timeline",
-      "Check cargo access records",
-      "Identify the last person on the pier",
+      "Trace pier access",
+      "Examine the cargo trail",
+      "Resolve the gate record",
     ],
     evidence: [
-      { name: "Shift logs", description: "Crew assignments", records: 21 },
-      { name: "Cargo scans", description: "Container movements", records: 18 },
+      {
+        name: "Access logs",
+        description: "Recorded pier and office entries",
+        records: 3,
+      },
+      {
+        name: "Evidence register",
+        description: "Cargo and gatehouse exhibits",
+        records: 3,
+      },
     ],
   },
   {

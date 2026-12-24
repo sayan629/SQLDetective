@@ -2474,6 +2474,79 @@ body::before {
   color: var(--accent);
   font: 10px var(--mono);
 }
+.objective-list {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.objective-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #ffffff1c;
+  border-radius: 7px;
+  background: #ffffff08;
+  color: #dbe1df;
+  text-align: left;
+  cursor: pointer;
+}
+.objective-choice:hover:not(:disabled),
+.objective-choice.is-selected {
+  border-color: #d7ad705e;
+  background: #d7ad7013;
+}
+.objective-choice:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.objective-choice > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.objective-choice strong,
+.objective-choice small {
+  display: block;
+}
+.objective-choice strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+.objective-choice small {
+  margin-top: 3px;
+  color: #aeb8b7;
+  font: 10px var(--mono);
+  text-transform: capitalize;
+}
+.objective-choice svg,
+.objective-number {
+  color: var(--accent);
+}
+.objective-number {
+  font: 10px var(--mono);
+}
+.objective-evidence {
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid #ffffff1a;
+  color: #c7d1cd;
+  font-size: 11px;
+}
+.objective-evidence strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #e3c28b;
+}
+.objective-evidence ul {
+  margin: 9px 0 0;
+  padding-left: 18px;
+  line-height: 1.7;
+  text-transform: capitalize;
+}
 .schema-tables {
   display: grid;
   gap: 3px;
@@ -2572,9 +2645,247 @@ body::before {
 }
 .workspace-editor-panel,
 .workspace-results,
-.workspace-history {
+.workspace-history,
+.workspace-objective-check,
+.workspace-hints {
   padding: 22px 24px;
   border-bottom: 1px solid #ffffff1e;
+}
+.workspace-hints {
+  background: #202827b8;
+}
+.hint-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e5e3db;
+  text-align: left;
+  cursor: pointer;
+}
+.hint-toggle-icon {
+  display: grid;
+  flex: 0 0 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid #d7ad7056;
+  border-radius: 7px;
+  background: #d7ad7015;
+  color: var(--accent);
+}
+.hint-toggle > span:nth-child(2) {
+  flex: 1;
+}
+.hint-toggle strong,
+.hint-toggle small {
+  display: block;
+}
+.hint-toggle strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.hint-toggle small {
+  margin-top: 4px;
+  color: #aebbb8;
+  font: 10px var(--mono);
+}
+.hint-chevron {
+  color: var(--accent);
+  transition: transform 0.2s ease;
+}
+.hint-chevron.is-open {
+  transform: rotate(180deg);
+}
+.hint-panel-content {
+  overflow: hidden;
+}
+.hint-panel-content > p {
+  margin: 16px 0 12px;
+}
+.hint-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hint-level {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #ffffff1f;
+  border-radius: 7px;
+  background: #ffffff08;
+}
+.hint-level.is-revealed {
+  border-color: #d7ad704a;
+  background: #d7ad700b;
+}
+.hint-level-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hint-level-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.hint-level-heading strong,
+.hint-level-heading small {
+  display: block;
+}
+.hint-level-heading strong {
+  font-size: 11px;
+  color: #e3e5df;
+}
+.hint-level-heading small {
+  margin-top: 3px;
+  color: #9eaaa8;
+  font: 10px var(--mono);
+}
+.hint-level-heading svg,
+.hint-level-number {
+  flex: none;
+  color: var(--accent);
+}
+.hint-level-number {
+  font: 10px var(--mono);
+}
+.hint-revealed-content {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff20;
+}
+.hint-revealed-content h3 {
+  margin: 0 0 7px;
+  color: #e9c992;
+  font-size: 12px;
+}
+.hint-revealed-content p {
+  margin: 7px 0;
+  color: #c4d0cc;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.hint-revealed-content .hint-concept {
+  color: #e0bf88;
+  font: 10px/1.6 var(--mono);
+}
+.hint-revealed-content pre {
+  margin: 10px 0 0;
+  padding: 10px;
+  overflow-x: auto;
+  border: 1px solid #ffffff1f;
+  border-radius: 5px;
+  background: #101819;
+  color: #d4d0bd;
+  font: 10px/1.5 var(--mono);
+}
+.hint-reveal-button {
+  margin-top: 16px;
+  padding: 6px 10px;
+  border: 1px solid #d7ad7060;
+  border-radius: 5px;
+  background: #d7ad7018;
+  color: #ebca93;
+  font-size: 11px;
+  cursor: pointer;
+}
+.hint-reveal-button:hover {
+  background: #d7ad702b;
+}
+.hint-locked-copy {
+  margin: 16px 0 0;
+  color: #92a09d;
+  font-size: 10px;
+}
+.hint-complete {
+  color: #b4d8b9 !important;
+}
+@media (max-width: 1050px) {
+  .hint-levels {
+    grid-template-columns: 1fr;
+  }
+}
+.workspace-objective-check {
+  background: linear-gradient(120deg, #27302d9c, #1a2223);
+}
+.workspace-objective-check > p {
+  max-width: 64ch;
+  margin: 8px 0;
+  color: #d3dcda;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.workspace-objective-check > p.workspace-muted {
+  color: #adbcba;
+}
+.objective-state {
+  padding: 5px 8px;
+  border: 1px solid #d7ad7052;
+  border-radius: 4px;
+  color: #e4c590;
+  font: 10px var(--mono);
+  text-transform: capitalize;
+}
+.objective-state-locked {
+  border-color: #ffffff35;
+  color: #b8c0c0;
+}
+.objective-state-completed {
+  border-color: #8cbf9a70;
+  color: #a9d5b2;
+}
+.objective-check-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 18px;
+}
+.objective-check-actions span {
+  color: #9faeac;
+  font: 10px var(--mono);
+}
+.objective-feedback {
+  margin-top: 16px;
+  padding: 13px 15px;
+  border: 1px solid #d7ad7052;
+  border-radius: 7px;
+  background: #d7ad7011;
+  color: #ecd2a5;
+}
+.objective-feedback p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.objective-feedback strong {
+  font-size: 12px;
+}
+.objective-feedback-correct,
+.objective-feedback-case-solved {
+  border-color: #8cbf9a6b;
+  background: #8cbf9a12;
+  color: #b5dfbd;
+}
+.objective-feedback-incorrect,
+.objective-feedback-empty {
+  border-color: #d58b8661;
+  background: #d58b8612;
+  color: #f0b2ac;
+}
+@media (max-width: 560px) {
+  .objective-check-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .objective-check-actions button {
+    align-self: flex-start;
+  }
 }
 .workspace-panel-heading {
   display: flex;
