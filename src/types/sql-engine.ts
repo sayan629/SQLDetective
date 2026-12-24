@@ -1,17 +1,28 @@
-// Contracts only. The browser engine is scheduled for Phase 5.
 export type InvestigationId = string;
-
+export type SqlCell = string | number | boolean | null;
+export type SqlEngineStatus =
+  | "idle"
+  | "initializing"
+  | "loading"
+  | "ready"
+  | "executing"
+  | "error"
+  | "disposed";
 export interface QueryColumn {
   name: string;
   type: string;
 }
-
 export interface QueryResult {
   columns: readonly QueryColumn[];
-  rows: readonly (readonly unknown[])[];
+  rows: readonly (readonly SqlCell[])[];
+  truncated: boolean;
+  rowLimit: number;
 }
-
 export interface SqlEngine {
+  readonly status: SqlEngineStatus;
+  readonly activeInvestigation: InvestigationId | null;
+  readonly lastError: string | null;
+  initialize(): Promise<void>;
   loadInvestigation(id: InvestigationId): Promise<void>;
   execute(query: string): Promise<QueryResult>;
   dispose(): Promise<void>;

@@ -19,3 +19,7 @@ The detective dashboard previews profile rank, XP progression, featured and avai
 ## Phase 4
 
 The case archive contains fictional murder mysteries with four difficulty levels and sample statuses. Search and filters run locally. Each case has a briefing with incident, victim, objectives, and evidence overview. The Start Investigation action leads to a handoff preview until the SQL workspace is implemented.
+
+## Phase 5
+
+The browser SQL engine uses DuckDB-WASM 1.32.0. Two Beginner cases have isolated fictional datasets. The investigation handoff includes a small read-only query preview for testing the engine. CodeMirror and the full workspace remain for Phase 6.

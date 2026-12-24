@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Database, LockKeyhole } from "lucide-react";
 import { caseFiles, getCaseFile } from "@/data/cases";
+import { hasInvestigationDataset } from "@/lib/sql/datasets";
+import { SqlEnginePreview } from "@/components/investigation/sql-engine-preview";
 export const metadata: Metadata = { title: "Investigation preview" };
 export function generateStaticParams() {
   return caseFiles
@@ -38,6 +40,13 @@ export default async function InvestigationPreview({
           <ArrowLeft size={16} aria-hidden="true" /> Back to case briefing
         </Link>
       </div>
+      {hasInvestigationDataset(file.id) ? (
+        <SqlEnginePreview caseId={file.id} />
+      ) : (
+        <div className="detail-preview-note">
+          A SQL dataset for this case is coming in a later phase.
+        </div>
+      )}
     </main>
   );
 }

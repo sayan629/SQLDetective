@@ -21,3 +21,11 @@ The dashboard route composes small server-rendered sections and a client-only da
 ## Phase 4 case catalog
 
 `src/data/cases.ts` owns typed fictional case definitions. Dashboard summaries derive from that catalog while sample dashboard progress remains separate. The library filters its static catalog locally by search, difficulty, and preview status. Dynamic case routes render briefings from the catalog. Investigation handoff routes explain that the SQL workspace is scheduled for Phase 5. No SQL or case-solving state exists yet.
+
+## Phase 5 browser SQL engine
+
+`src/lib/sql` contains the DuckDB-WASM service. `database.ts` starts a dedicated Web Worker and in-memory database from the pinned, same-origin EH bundle in `public/duckdb`. `datasets.ts` seeds a selected investigation. `engine.ts` serializes initialization, loading and query operations, creates a fresh database on a case switch, and closes the connection and worker on disposal. `results.ts` converts Arrow columns and cells to UI-safe values. The engine contract lives in `src/types/sql-engine.ts`.
+
+`src/data/investigations` holds the schema and fictional records for The Silent Platform and Harbor Lights. Both datasets have suspects, victims, witnesses, evidence, locations, interviews and access logs. No dataset or query is sent to a server. The investigation handoff route offers a small plain-text SQL preview. It is separate from the planned Phase 6 editor and workspace.
+
+Player queries must be read-only SELECT or WITH statements. They are wrapped in an outer SELECT with a 501-row limit, and the UI shows at most 500 rows. Each in-memory database has a 256 MB memory limit and external access disabled. These limits control ordinary browser use, but browser SQL is not a security boundary and there is no hard query timeout. Navigating away closes the worker. No progress is saved.

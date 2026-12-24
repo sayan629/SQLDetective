@@ -4,7 +4,8 @@
 2. **Phase 2, Landing page and authentication UI** — closing landing section and preview account screens. Complete. The forms validate inputs locally and do not send or save credentials.
 3. **Phase 3, Detective dashboard** � responsive workspace with clearly labeled fictional sample profile, cases, progression, challenge, and achievements. Complete.
 4. **Phase 4, Case files and selection** � typed fictional catalog, filterable library, case briefings, and investigation handoff. Complete.
-5. **Later phases** — case content, investigation workspace, progression, and browser SQL workspace with DuckDB-WASM and CodeMirror 6. Each requires separate approval.
-6. **Phase 10, Authentication integration** — connect the account UI to a real authentication provider, subject to approval. Supabase has not been integrated.
+5. **Phase 5, Browser SQL engine** � DuckDB-WASM service, isolated investigation datasets, SQL preview and browser tests. Complete.
+6. **Later phases** — case content, investigation workspace, progression, and browser SQL workspace with DuckDB-WASM and CodeMirror 6. Each requires separate approval.
+7. **Phase 10, Authentication integration** — connect the account UI to a real authentication provider, subject to approval. Supabase has not been integrated.
 
 This plan describes intent. No later phase is implemented by the current app.
