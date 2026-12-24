@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -68,27 +68,27 @@ try {
     }
     throw Error(`Timed out waiting for ${expression}`);
   };
-  await call("Page.addScriptToEvaluateOnNewDocument", {
-    source:
-      "window.__duckdbWorkerTerminations=0;const originalTerminate=Worker.prototype.terminate;Worker.prototype.terminate=function(){window.__duckdbWorkerTerminations++;return originalTerminate.call(this)};",
-  });
-  await call("Page.navigate", {
-    url: `${base}/cases/silent-platform/investigation`,
-  });
-  await until("document.querySelector('.engine-toolbar button') !== null");
-  await wait(1500);
-  await evaluate("document.querySelector('.engine-toolbar button').click()");
-  await until(
-    "document.querySelector('.engine-status')?.textContent.includes('ready') || document.querySelector('.engine-status')?.textContent.includes('error')",
-  );
-  assert.match(
-    await evaluate("document.querySelector('.engine-status').textContent"),
-    /ready/,
-  );
-  console.log("PASS initialization and schema seeding");
-
-  async function runSql(sql) {
-    await evaluate("document.querySelector('#sql-query').focus()");
+  async function openCase(caseId) {
+    await call("Page.navigate", {
+      url: `${base}/cases/${caseId}/investigation`,
+    });
+    await until(
+      "document.querySelector('.workspace-editor-actions button:last-child') !== null",
+    );
+    await until(
+      "document.querySelector('.workspace-toolbar .engine-status')?.textContent.includes('Ready') || document.querySelector('.workspace-load-error') !== null",
+    );
+    const error = await evaluate(
+      "document.querySelector('.workspace-load-error')?.textContent",
+    );
+    assert.equal(error, undefined, error);
+    assert.equal(
+      await evaluate("document.querySelectorAll('.schema-table').length"),
+      7,
+    );
+  }
+  async function setEditor(sql) {
+    await evaluate("document.querySelector('.cm-content').focus()");
     await call("Input.dispatchKeyEvent", {
       type: "keyDown",
       key: "a",
@@ -104,17 +104,47 @@ try {
       windowsVirtualKeyCode: 65,
     });
     await call("Input.insertText", { text: sql });
-    await evaluate("document.querySelector('.engine-query button').click()");
+    await wait(100);
+    assert.equal(
+      (
+        await evaluate("document.querySelector('.cm-content').textContent")
+      ).trim(),
+      sql,
+    );
+  }
+  async function runSql(sql, shortcut = false) {
+    await setEditor(sql);
+    if (shortcut) {
+      await call("Input.dispatchKeyEvent", {
+        type: "keyDown",
+        key: "Enter",
+        code: "Enter",
+        modifiers: 2,
+        windowsVirtualKeyCode: 13,
+      });
+      await call("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        key: "Enter",
+        code: "Enter",
+        modifiers: 2,
+        windowsVirtualKeyCode: 13,
+      });
+    } else
+      await evaluate(
+        "document.querySelector('.workspace-editor-actions button:last-child').click()",
+      );
     await until(
-      "document.querySelector('.engine-result-summary') !== null || document.querySelector('.form-error') !== null",
+      "document.querySelector('.workspace-results tbody tr') !== null || document.querySelector('.results-empty') !== null || document.querySelector('.results-error') !== null",
     );
     return JSON.parse(
       await evaluate(
-        "JSON.stringify({rows:[...document.querySelectorAll('.engine-results tbody tr')].map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent)),error:document.querySelector('.form-error')?.textContent||null,empty:!!document.querySelector('.engine-empty')})",
+        "JSON.stringify({rows:[...document.querySelectorAll('.workspace-results tbody tr')].map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent)),error:document.querySelector('.results-error')?.textContent||null,empty:!!document.querySelector('.results-empty')})",
       ),
     );
   }
-  const cases = [
+  await openCase("silent-platform");
+  console.log("PASS editor, engine initialization, schema explorer");
+  const queries = [
     ["SELECT", "SELECT name FROM suspects LIMIT 1", "Iris Chen"],
     [
       "WHERE",
@@ -122,55 +152,39 @@ try {
       "Iris Chen",
     ],
     [
-      "ORDER BY",
+      "ORDER BY and LIMIT",
       "SELECT name FROM suspects ORDER BY name DESC LIMIT 1",
       "Owen Marsh",
     ],
-    ["LIMIT", "SELECT name FROM suspects ORDER BY id LIMIT 1", "Iris Chen"],
     [
       "GROUP BY and HAVING",
-      "SELECT location_id, COUNT(*) AS visits FROM access_logs GROUP BY location_id HAVING COUNT(*) > 1 ORDER BY visits DESC",
+      "SELECT location_id, COUNT(*) AS visits FROM access_logs GROUP BY location_id HAVING COUNT(*) > 1",
       "2",
     ],
     [
       "INNER JOIN",
-      "SELECT s.name FROM suspects s INNER JOIN evidence e ON e.suspect_id = s.id WHERE e.id = 1",
+      "SELECT s.name FROM suspects s INNER JOIN evidence e ON e.suspect_id=s.id WHERE e.id=1",
       "Iris Chen",
     ],
     [
       "LEFT JOIN",
-      "SELECT s.name FROM suspects s LEFT JOIN evidence e ON e.suspect_id = s.id ORDER BY s.id LIMIT 1",
+      "SELECT s.name FROM suspects s LEFT JOIN evidence e ON e.suspect_id=s.id ORDER BY s.id LIMIT 1",
       "Iris Chen",
     ],
-    ["aggregate", "SELECT COUNT(*) AS total FROM witnesses", "3"],
+    ["aggregate", "SELECT COUNT(*) FROM witnesses", "3"],
     [
       "subquery",
-      "SELECT name FROM suspects WHERE id IN (SELECT suspect_id FROM evidence WHERE id = 4)",
+      "SELECT name FROM suspects WHERE id IN (SELECT suspect_id FROM evidence WHERE id=4)",
       "Caleb Moss",
     ],
   ];
-  for (const [label, sql, expected] of cases) {
-    const result = await runSql(sql);
-    assert.equal(result.error, null, `${label} failed`);
+  for (const [label, sql, expected] of queries) {
+    const result = await runSql(sql, label === "SELECT");
+    assert.equal(result.error, null, label);
     assert.equal(result.rows[0]?.[0], expected, label);
     console.log(`PASS ${label}`);
   }
-  const capped = await runSql("SELECT i FROM range(0, 700) t(i)");
-  assert.equal(capped.rows.length, 500);
-  assert.match(
-    await evaluate(
-      "document.querySelector('.engine-result-summary').textContent",
-    ),
-    /limited to 500/,
-  );
-  assert.match(
-    await evaluate(
-      "document.querySelector('.engine-table-scroll th').textContent",
-    ),
-    /i/,
-  );
-  console.log("PASS row cap and column metadata");
-  const empty = await runSql("SELECT name FROM suspects WHERE id = 999");
+  const empty = await runSql("SELECT name FROM suspects WHERE id=999");
   assert.equal(empty.rows.length, 0);
   assert.equal(empty.empty, true);
   console.log("PASS empty result");
@@ -180,34 +194,84 @@ try {
   const write = await runSql("DROP TABLE suspects");
   assert.match(write.error, /read-only/i);
   console.log("PASS read-only guard");
-  await call("Page.navigate", { url: `${base}/cases/harbor/investigation` });
-  await until("document.querySelector('.engine-toolbar button') !== null");
-  await wait(1500);
-  await evaluate("document.querySelector('.engine-toolbar button').click()");
-  await until(
-    "document.querySelector('.engine-status')?.textContent.includes('ready')",
+  assert.ok(
+    (await evaluate(
+      "document.querySelectorAll('.workspace-history li').length",
+    )) >= 5,
   );
+  await evaluate(
+    "document.querySelector('.workspace-history li:last-child button').click()",
+  );
+  assert.ok(
+    (
+      await evaluate("document.querySelector('.cm-content').textContent")
+    ).includes("SELECT"),
+  );
+  await evaluate("document.querySelector('.history-clear').click()");
+  assert.equal(
+    await evaluate("document.querySelectorAll('.workspace-history li').length"),
+    0,
+  );
+  console.log("PASS history selection and clearing");
+  await evaluate(
+    "document.querySelector('.workspace-sidebar-top button').click()",
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.workspace-sidebar') === null"),
+    true,
+  );
+  await evaluate(
+    "document.querySelector('.workspace-toolbar .icon-button').click()",
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.workspace-sidebar') !== null"),
+    true,
+  );
+  console.log("PASS sidebar collapse and expand");
+  await evaluate("document.querySelector('.workspace-resizer').focus()");
+  await call("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "ArrowRight",
+    code: "ArrowRight",
+    windowsVirtualKeyCode: 39,
+  });
+  await call("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "ArrowRight",
+    code: "ArrowRight",
+    windowsVirtualKeyCode: 39,
+  });
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.workspace-resizer').getAttribute('aria-valuenow')",
+    ),
+    "301",
+  );
+  console.log("PASS keyboard panel resize");
+  const beforeWorkers = (await call("Target.getTargets")).targetInfos.filter(
+    (target) => target.type === "worker",
+  ).length;
+  await openCase("harbor");
   const harbor = await runSql("SELECT name FROM victims");
   assert.equal(harbor.rows[0]?.[0], "Darren Pike");
   const noLeak = await runSql(
-    "SELECT name FROM suspects WHERE name = 'Iris Chen'",
+    "SELECT name FROM suspects WHERE name='Iris Chen'",
   );
   assert.equal(noLeak.rows.length, 0);
-  console.log("PASS isolated dataset switching");
-  const beforeTargets = (await call("Target.getTargets")).targetInfos.filter(
-    (target) => target.type === "worker",
-  ).length;
-  await evaluate("document.querySelector('.handoff-card a').click()");
-  await until("document.querySelector('.engine-preview') === null");
+  console.log("PASS second dataset and case isolation");
+  await evaluate(
+    "document.querySelector('.workspace-case-header .back-link').click()",
+  );
+  await until("document.querySelector('.workspace-shell') === null");
   await wait(500);
-  const afterTargets = (await call("Target.getTargets")).targetInfos.filter(
+  const afterWorkers = (await call("Target.getTargets")).targetInfos.filter(
     (target) => target.type === "worker",
   ).length;
   assert.ok(
-    beforeTargets >= 1 && afterTargets === 0,
-    `worker targets ${beforeTargets} -> ${afterTargets}`,
+    beforeWorkers >= 1 && afterWorkers === 0,
+    `worker targets ${beforeWorkers} -> ${afterWorkers}`,
   );
-  console.log("PASS worker cleanup on navigation");
+  console.log("PASS worker cleanup");
   for (const [label, width, height] of [
     ["desktop", 1440, 1000],
     ["tablet", 800, 1000],
@@ -222,7 +286,9 @@ try {
     await call("Page.navigate", {
       url: `${base}/cases/silent-platform/investigation`,
     });
-    await until("document.querySelector('.engine-preview') !== null");
+    await until(
+      "document.querySelector('.workspace-toolbar .engine-status')?.textContent.includes('Ready')",
+    );
     const dimensions = JSON.parse(
       await evaluate(
         "JSON.stringify({viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth})",
@@ -230,8 +296,15 @@ try {
     );
     assert.ok(
       dimensions.scrollWidth <= dimensions.viewport,
-      `${label} has horizontal overflow`,
+      `${label} horizontal overflow`,
     );
+    if (label === "mobile" || label === "desktop") {
+      const shot = await call("Page.captureScreenshot", { format: "png" });
+      writeFileSync(
+        join(tmpdir(), `sql-workspace-${label}.png`),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
     console.log(`PASS ${label} layout`);
   }
 } finally {

@@ -4,24 +4,27 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Database, LockKeyhole } from "lucide-react";
 import { caseFiles, getCaseFile } from "@/data/cases";
 import { hasInvestigationDataset } from "@/lib/sql/datasets";
-import { SqlEnginePreview } from "@/components/investigation/sql-engine-preview";
-export const metadata: Metadata = { title: "Investigation preview" };
+import { InvestigationWorkspace } from "@/components/investigation/investigation-workspace";
+
+export const metadata: Metadata = { title: "Investigation workspace" };
 export function generateStaticParams() {
   return caseFiles
     .filter((file) => file.status !== "locked")
     .map((file) => ({ caseId: file.id }));
 }
-export default async function InvestigationPreview({
+export default async function InvestigationPage({
   params,
 }: {
   params: Promise<{ caseId: string }>;
 }) {
   const file = getCaseFile((await params).caseId);
   if (!file || file.status === "locked") notFound();
+  if (hasInvestigationDataset(file.id))
+    return <InvestigationWorkspace caseFile={file} />;
   return (
     <main id="main" className="container handoff-page">
       <div className="section-kicker">
-        <span /> Investigation handoff
+        <span /> Investigation workspace
       </div>
       <div className="handoff-card">
         <span className="card-icon">
@@ -29,24 +32,17 @@ export default async function InvestigationPreview({
         </span>
         <h1>{file.title}</h1>
         <p>
-          The case briefing is ready. The SQL investigation workspace is planned
-          for Phase 5 and is not active yet.
+          The SQL dataset for this case is not ready yet. The case briefing
+          remains available.
         </p>
         <div className="detail-preview-note">
-          <LockKeyhole size={16} aria-hidden="true" /> Preview only. No query
-          execution or progress is saved.
+          <LockKeyhole size={16} aria-hidden="true" /> No queries or progress
+          are saved for this case.
         </div>
         <Link className="button button-outline" href={`/cases/${file.id}`}>
           <ArrowLeft size={16} aria-hidden="true" /> Back to case briefing
         </Link>
       </div>
-      {hasInvestigationDataset(file.id) ? (
-        <SqlEnginePreview caseId={file.id} />
-      ) : (
-        <div className="detail-preview-note">
-          A SQL dataset for this case is coming in a later phase.
-        </div>
-      )}
     </main>
   );
 }

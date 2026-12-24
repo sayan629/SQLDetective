@@ -2,7 +2,7 @@
 
 Every Query Reveals a Clue.
 
-Phase 1 established the application shell. Phase 2 completed the landing page and added sign-in, account creation, and password reset previews. Phase 3 adds a dashboard populated with fictional sample data. Phase 4 adds a filterable case archive and detailed case briefings. Phase 5 adds browser SQL execution for two Beginner cases through a small investigation preview. Account forms validate locally and do not save or send credentials. Cases and query execution are not available yet.
+Phase 1 established the application shell. Phase 2 completed the landing page and added sign-in, account creation, and password reset previews. Phase 3 adds a dashboard populated with fictional sample data. Phase 4 adds a filterable case archive and detailed case briefings. Phase 5 added browser SQL execution for two Beginner cases. Phase 6 adds the interactive CodeMirror investigation workspace. Account forms validate locally and do not save or send credentials. Other case datasets, answer validation, and saved progress are not available yet.
 
 ## Local setup
 
@@ -25,7 +25,7 @@ pnpm start
 
 ## Stack
 
-Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion, Lucide React, and locally bundled Inter. pnpm manages dependencies. DuckDB-WASM 1.32.0 is installed for local browser SQL execution. CodeMirror 6 and the full investigation workspace are planned for Phase 6. Real authentication integration is planned for Phase 10. No API keys or environment variables are required.
+Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion, Lucide React, and locally bundled Inter. pnpm manages dependencies. DuckDB-WASM 1.32.0 is installed for local browser SQL execution. CodeMirror 6 powers the investigation workspace. Real authentication integration is planned for Phase 10. No API keys or environment variables are required.
 
 ## Structure
 
@@ -41,6 +41,6 @@ See [project overview](docs/PROJECT_OVERVIEW.md), [architecture](docs/ARCHITECTU
 
 ## Browser SQL preview
 
-Open `/cases/silent-platform/investigation` or `/cases/harbor/investigation` and select **Load case dataset**. Then run a read-only SELECT query. The browser loads the pinned DuckDB worker and WASM assets from `/public/duckdb`. The first load downloads the WASM file (about 34 MB). No query is sent to an API.
+Open `/cases/silent-platform/investigation` or `/cases/harbor/investigation`. The dataset loads automatically. Write a read-only SELECT query and run it with the button or Ctrl/Command + Enter. Ctrl/Command + Space opens suggestions. Query history remains in this browser tab and can be cleared. The browser loads the pinned DuckDB worker and WASM assets from `/public/duckdb`. The first load downloads the WASM file (about 34 MB). No query is sent to an API.
 
 After `pnpm build`, start the app with `pnpm start`, then run `pnpm test:sql-browser` in another terminal. The browser test uses Chrome. Set `CHROME_PATH` if Chrome is installed elsewhere, and `SQL_TEST_URL` if the app is running on a different port.

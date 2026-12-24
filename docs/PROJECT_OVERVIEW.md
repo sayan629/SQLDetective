@@ -23,3 +23,7 @@ The case archive contains fictional murder mysteries with four difficulty levels
 ## Phase 5
 
 The browser SQL engine uses DuckDB-WASM 1.32.0. Two Beginner cases have isolated fictional datasets. The investigation handoff includes a small read-only query preview for testing the engine. CodeMirror and the full workspace remain for Phase 6.
+
+## Phase 6
+
+The two seeded Beginner cases now open an interactive investigation workspace with CodeMirror, a case reference sidebar, database schema explorer, read-only SQL execution, results, error states, and tab-session query history. Other cases retain an informative dataset-unavailable page.
