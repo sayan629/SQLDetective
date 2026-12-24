@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { authRedirectUrl } from "@/lib/supabase/auth-redirect";
 
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
@@ -9,14 +10,14 @@ export async function GET(request: NextRequest) {
   const next = requested === "/update-password" ? requested : "/account";
   if (!isSupabaseConfigured() || !code)
     return NextResponse.redirect(
-      new URL("/sign-in?error=invalid-link", url.origin),
+      authRedirectUrl(request, "/sign-in?error=invalid-link"),
     );
   const { error } = await (
     await createClient()
   ).auth.exchangeCodeForSession(code);
   if (error)
     return NextResponse.redirect(
-      new URL("/sign-in?error=invalid-link", url.origin),
+      authRedirectUrl(request, "/sign-in?error=invalid-link"),
     );
-  return NextResponse.redirect(new URL(next, url.origin));
+  return NextResponse.redirect(authRedirectUrl(request, next));
 }

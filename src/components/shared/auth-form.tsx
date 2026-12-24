@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { recoveryRedirectUrl } from "@/lib/supabase/recovery-url";
 
 type Mode = "sign-in" | "sign-up" | "reset";
 
@@ -93,7 +94,7 @@ export function AuthForm({
         const { error: authError } = await supabase.auth.resetPasswordForEmail(
           email,
           {
-            redirectTo: `${window.location.origin}/auth/callback?next=/update-password`,
+            redirectTo: recoveryRedirectUrl(window.location.origin),
           },
         );
         if (authError) throw authError;

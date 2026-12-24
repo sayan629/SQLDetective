@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { authRedirectUrl } from "@/lib/supabase/auth-redirect";
 
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
@@ -14,16 +15,19 @@ export async function GET(request: NextRequest) {
     !["signup", "recovery", "email"].includes(type)
   )
     return NextResponse.redirect(
-      new URL("/sign-in?error=invalid-link", url.origin),
+      authRedirectUrl(request, "/sign-in?error=invalid-link"),
     );
   const { error } = await (
     await createClient()
   ).auth.verifyOtp({ token_hash: tokenHash, type });
   if (error)
     return NextResponse.redirect(
-      new URL("/sign-in?error=invalid-link", url.origin),
+      authRedirectUrl(request, "/sign-in?error=invalid-link"),
     );
   return NextResponse.redirect(
-    new URL(type === "recovery" ? "/update-password" : "/account", url.origin),
+    authRedirectUrl(
+      request,
+      type === "recovery" ? "/update-password" : "/account",
+    ),
   );
 }
