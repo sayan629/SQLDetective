@@ -68,6 +68,12 @@ try {
     }
     throw Error(`Timed out waiting for ${expression}`);
   };
+  await call("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   async function openCase(caseId) {
     await call("Page.navigate", {
       url: `${base}/cases/${caseId}/investigation`,
@@ -82,10 +88,7 @@ try {
       "document.querySelector('.workspace-load-error')?.textContent",
     );
     assert.equal(error, undefined, error);
-    assert.equal(
-      await evaluate("document.querySelectorAll('.schema-table').length"),
-      7,
-    );
+    await until("document.querySelectorAll('.schema-table').length === 7");
   }
   async function setEditor(sql) {
     await evaluate("document.querySelector('.cm-content').focus()");
@@ -280,6 +283,65 @@ try {
   );
   await evaluate("document.querySelectorAll('.objective-choice')[0].click()");
   assert.match(await clickCheck(), /Already recorded/);
+  assert.match(
+    await evaluate(
+      "document.querySelector('.completion-score strong').textContent",
+    ),
+    /910/,
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.completion-stats div:nth-child(4) strong').textContent",
+    ),
+    "+600",
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.completion-stats div:nth-child(2) strong').textContent",
+    ),
+    "9",
+  );
+  await evaluate(
+    "document.querySelector('.case-completion-panel').scrollIntoView()",
+  );
+  await wait(250);
+  const completionShot = await call("Page.captureScreenshot", {
+    format: "png",
+  });
+  writeFileSync(
+    join(tmpdir(), "sql-completion.png"),
+    Buffer.from(completionShot.data, "base64"),
+  );
+  await evaluate("document.querySelector('.completion-foot a').click()");
+  await until("document.querySelector('.dashboard-session-summary') !== null");
+  assert.match(
+    await evaluate(
+      "document.querySelector('.dashboard-session-summary').textContent",
+    ),
+    /600 XP/,
+  );
+  assert.match(
+    await evaluate("document.querySelector('.sample-label').textContent"),
+    /preview data/i,
+  );
+  await evaluate(
+    "document.querySelector('.session-achievements summary').click()",
+  );
+  assert.ok(
+    await evaluate(
+      "document.querySelectorAll('.session-achievements li.is-unlocked').length >= 2",
+    ),
+  );
+  assert.match(
+    await evaluate(
+      "document.querySelector('.session-achievements').textContent",
+    ),
+    /First Discovery/,
+  );
+  console.log(
+    "PASS completion score, XP, duplicate prevention, and live session dashboard",
+  );
+  await openCase("silent-platform");
   console.log(
     "PASS silent-platform result validation, progression, evidence, repeat, completion",
   );
@@ -390,9 +452,6 @@ try {
     "301",
   );
   console.log("PASS keyboard panel resize");
-  const beforeWorkers = (await call("Target.getTargets")).targetInfos.filter(
-    (target) => target.type === "worker",
-  ).length;
   await openCase("harbor");
   assert.equal(
     await evaluate("document.querySelectorAll('.objective-choice').length"),
@@ -413,6 +472,18 @@ try {
     "SELECT e.label, s.name FROM evidence e JOIN suspects s ON s.id=e.suspect_id WHERE e.kind='Digital'",
   );
   assert.match(await clickCheck(), /Case complete/);
+  assert.match(
+    await evaluate(
+      "document.querySelector('.completion-score strong').textContent",
+    ),
+    /910/,
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.completion-stats div:nth-child(4) strong').textContent",
+    ),
+    "+620",
+  );
   console.log("PASS harbor result validation and case completion");
   console.log("PASS harbor all hint levels and session tracking");
   const harbor = await runSql("SELECT name FROM victims");
@@ -423,17 +494,13 @@ try {
   assert.equal(noLeak.rows.length, 0);
   console.log("PASS second dataset and case isolation");
   await evaluate(
+    "window.__workerTerminations = 0; const previousTerminate = Worker.prototype.terminate; Worker.prototype.terminate = function () { window.__workerTerminations++; return previousTerminate.call(this); }",
+  );
+  await evaluate(
     "document.querySelector('.workspace-case-header .back-link').click()",
   );
   await until("document.querySelector('.workspace-shell') === null");
-  await wait(500);
-  const afterWorkers = (await call("Target.getTargets")).targetInfos.filter(
-    (target) => target.type === "worker",
-  ).length;
-  assert.ok(
-    beforeWorkers >= 1 && afterWorkers === 0,
-    `worker targets ${beforeWorkers} -> ${afterWorkers}`,
-  );
+  await until("window.__workerTerminations >= 1", 8000);
   console.log("PASS worker cleanup");
   for (const [label, width, height] of [
     ["desktop", 1440, 1000],

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -25,14 +25,11 @@ import {
 import { Reveal } from "@/components/shared/reveal";
 import { getCaseObjectives } from "@/data/objectives";
 import { getCaseHints, getObjectiveHints } from "@/data/hints";
-import { createHintProgress, revealHint } from "@/lib/hints/progression";
 import { HintPanel } from "@/components/investigation/hint-panel";
-import {
-  createProgress,
-  getObjectiveStatus,
-  isCaseSolved,
-  submitObjectiveResult,
-} from "@/lib/objectives/validation";
+import { CaseCompletionPanel } from "@/components/investigation/case-completion-panel";
+import { getObjectiveStatus, isCaseSolved } from "@/lib/objectives/validation";
+import { caseSession } from "@/lib/game/session";
+import { useGameSession } from "@/components/shared/game-session-provider";
 import type { ObjectiveFeedback } from "@/types/objectives";
 import {
   ObjectiveCheck,
@@ -168,6 +165,11 @@ function ResultsPanel({
 }
 
 export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
+  const game = useGameSession();
+  const recordQuery = game.recordQuery;
+  const currentCase = caseSession(game.state, caseFile.id);
+  const progress = currentCase.progress;
+  const hintProgress = currentCase.hints;
   const objectives = useMemo(
     () => getCaseObjectives(caseFile.id),
     [caseFile.id],
@@ -186,20 +188,35 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
   const historyRef = useRef<HistoryEntry[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(285);
-  const [progress, setProgress] = useState(() => createProgress(caseFile.id));
   const [selectedObjectiveId, setSelectedObjectiveId] = useState(
-    objectives[0]?.id ?? "",
+    objectives.find(
+      (objective) => getObjectiveStatus(objective, progress) === "available",
+    )?.id ??
+      objectives.at(-1)?.id ??
+      "",
   );
   const [feedback, setFeedback] = useState<ObjectiveFeedback | null>(null);
-  const [hintProgress, setHintProgress] = useState(() =>
-    createHintProgress(caseFile.id),
-  );
+  const [saveError, setSaveError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const checkBusyRef = useRef(false);
+  const selectionTouched = useRef(false);
   const selectedObjective =
     objectives.find((objective) => objective.id === selectedObjectiveId) ??
     objectives[0];
   const selectedHints = selectedObjective
     ? getObjectiveHints(caseHints, selectedObjective.id)
     : [];
+  useEffect(() => {
+    if (game.mode !== "authenticated" || selectionTouched.current) return;
+    const upcoming = objectives.find(
+      (objective) => getObjectiveStatus(objective, progress) === "available",
+    );
+    if (!upcoming) return;
+    const frame = requestAnimationFrame(() =>
+      setSelectedObjectiveId(upcoming.id),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [game.mode, objectives, progress]);
   const schema = useMemo(
     () =>
       Object.fromEntries(
@@ -265,7 +282,7 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
     };
   }, [caseFile.id]);
 
-  const runQuery = useCallback(async () => {
+  const runQuery = async () => {
     const engine = engineRef.current;
     const query = editorRef.current?.getValue().trim() ?? "";
     if (!engine || status !== "ready" || busyRef.current || !query) return;
@@ -275,6 +292,7 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
     setResult(null);
     setDuration(null);
     setFeedback(null);
+    setSaveError("");
     const entry = { query, at: Date.now() };
     const nextHistory = [
       entry,
@@ -290,39 +308,71 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
     try {
       const next = await engine.execute(query);
       if (engineRef.current === engine) {
+        const sqlDuration = performance.now() - started;
+        try {
+          await recordQuery(caseFile.id, query, true);
+        } catch (cause) {
+          setSaveError(
+            cause instanceof Error
+              ? cause.message
+              : "Query activity could not be saved.",
+          );
+        }
         setResult(next);
-        setDuration(performance.now() - started);
+        setDuration(sqlDuration);
       }
     } catch (cause) {
       if (engineRef.current === engine) {
+        const sqlDuration = performance.now() - started;
         setQueryError(cause instanceof Error ? cause.message : String(cause));
-        setDuration(performance.now() - started);
+        setDuration(sqlDuration);
+        try {
+          await recordQuery(caseFile.id, query, false);
+        } catch (syncCause) {
+          setSaveError(
+            syncCause instanceof Error
+              ? syncCause.message
+              : "Query activity could not be saved.",
+          );
+        }
       }
     } finally {
       busyRef.current = false;
       if (engineRef.current === engine) setStatus("ready");
     }
-  }, [caseFile.id, status]);
-  const clearEditor = useCallback(() => {
+  };
+  const clearEditor = () => {
     editorRef.current?.setValue("");
     setQueryError("");
-  }, []);
-  const checkResult = () => {
-    if (!result || !selectedObjective || status !== "ready") return;
-    const next = submitObjectiveResult(
-      selectedObjective,
-      objectives,
-      progress,
-      result,
-    );
-    setProgress(next.progress);
-    setFeedback(next);
-    if (next.outcome === "correct") {
-      const upcoming = objectives.find(
-        (objective) =>
-          getObjectiveStatus(objective, next.progress) === "available",
+  };
+  const checkResult = async () => {
+    if (
+      !result ||
+      !selectedObjective ||
+      status !== "ready" ||
+      checkBusyRef.current
+    )
+      return;
+    checkBusyRef.current = true;
+    setChecking(true);
+    setSaveError("");
+    try {
+      const next = await game.submit(selectedObjective, objectives, result);
+      setFeedback(next);
+      if (next.outcome === "correct") {
+        const upcoming = objectives.find(
+          (objective) =>
+            getObjectiveStatus(objective, next.progress) === "available",
+        );
+        if (upcoming) setSelectedObjectiveId(upcoming.id);
+      }
+    } catch (cause) {
+      setSaveError(
+        cause instanceof Error ? cause.message : "Result could not be saved.",
       );
-      if (upcoming) setSelectedObjectiveId(upcoming.id);
+    } finally {
+      checkBusyRef.current = false;
+      setChecking(false);
     }
   };
   const clearHistory = () => {
@@ -368,10 +418,16 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
             </span>
             <span className="case-status status-in-progress">
               {isCaseSolved(objectives, progress)
-                ? "Case complete · this session"
+                ? "Case complete"
                 : "Session in progress"}
             </span>
-            <span>Local session · progress not saved</span>
+            <span>
+              {game.mode === "authenticated"
+                ? "Progress saved to your account"
+                : game.mode === "loading"
+                  ? "Restoring saved progress…"
+                  : "Guest session · progress not saved"}
+            </span>
           </div>
         </div>
         <div className="workspace-case-mark" aria-hidden="true">
@@ -415,7 +471,9 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                 objectives={objectives}
                 progress={progress}
                 selectedId={selectedObjectiveId}
+                saved={game.mode === "authenticated"}
                 onSelect={(id) => {
+                  selectionTouched.current = true;
                   setSelectedObjectiveId(id);
                   setFeedback(null);
                 }}
@@ -472,6 +530,12 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                     : "Ready"}
             </span>
           </div>
+          {(saveError || game.syncError) && (
+            <div className="workspace-load-error" role="alert">
+              <CircleAlert size={18} aria-hidden="true" />
+              <p>{saveError || game.syncError}</p>
+            </div>
+          )}
           {status === "error" ? (
             <div className="workspace-load-error" role="alert">
               <CircleAlert size={20} aria-hidden="true" />
@@ -525,7 +589,11 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                       type="button"
                       className="button button-primary button-small"
                       onClick={() => void runQuery()}
-                      disabled={status !== "ready"}
+                      disabled={
+                        status !== "ready" ||
+                        game.mode === "loading" ||
+                        game.mode === "error"
+                      }
                     >
                       <Play size={15} aria-hidden="true" /> Run Query
                     </button>
@@ -544,9 +612,21 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                   progress={progress}
                   feedback={feedback}
                   canCheck={
-                    result !== null && !queryError && status === "ready"
+                    result !== null &&
+                    !queryError &&
+                    status === "ready" &&
+                    !checking &&
+                    game.mode !== "loading" &&
+                    game.mode !== "error"
                   }
                   onCheck={checkResult}
+                />
+              )}
+              {currentCase.completion && (
+                <CaseCompletionPanel
+                  title={caseFile.title}
+                  currentCase={currentCase}
+                  game={game.state}
                 />
               )}
               {selectedObjective && selectedHints.length > 0 && (
@@ -554,13 +634,15 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
                   hints={selectedHints}
                   progress={hintProgress}
                   onReveal={(hintId) => {
-                    const next = revealHint(
-                      hintProgress,
-                      selectedHints,
-                      hintId,
-                    );
-                    if (next.outcome === "revealed")
-                      setHintProgress(next.progress);
+                    void game
+                      .reveal(caseFile.id, selectedHints, hintId)
+                      .catch((cause: unknown) =>
+                        setSaveError(
+                          cause instanceof Error
+                            ? cause.message
+                            : "Hint could not be saved.",
+                        ),
+                      );
                   }}
                 />
               )}

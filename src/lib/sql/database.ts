@@ -31,11 +31,26 @@ export async function closeDatabase(
   handle: DatabaseHandle | null,
 ): Promise<void> {
   if (!handle) return;
+  async function settleWithin(work: Promise<unknown>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        work,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 1200);
+        }),
+      ]);
+    } catch {
+      // Terminating the worker below is the final cleanup path.
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   try {
-    await handle.connection.close();
+    await settleWithin(handle.connection.close());
   } finally {
     try {
-      await handle.db.terminate();
+      await settleWithin(handle.db.terminate());
     } finally {
       handle.worker.terminate();
     }

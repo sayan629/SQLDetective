@@ -1,0 +1,68 @@
+import type { AchievementDefinition } from "@/types/game";
+
+export const achievementCatalog: readonly AchievementDefinition[] = [
+  {
+    id: "first-discovery",
+    name: "First Discovery",
+    description: "Complete your first investigation objective.",
+    icon: "search",
+    criterion: { kind: "objectives", minimum: 1 },
+    rarity: "common",
+  },
+  {
+    id: "first-case-solved",
+    name: "First Case Solved",
+    description: "Complete your first case investigation.",
+    icon: "folder-check",
+    criterion: { kind: "cases", minimum: 1 },
+    rarity: "common",
+  },
+  {
+    id: "no-hints-needed",
+    name: "No Hints Needed",
+    description: "Complete a case without revealing a hint.",
+    icon: "lightbulb-off",
+    criterion: { kind: "hint-free-case" },
+    rarity: "uncommon",
+  },
+  {
+    id: "sql-explorer",
+    name: "SQL Explorer",
+    description: "Run ten distinct successful queries.",
+    icon: "database",
+    criterion: { kind: "unique-queries", minimum: 10 },
+    rarity: "uncommon",
+  },
+  {
+    id: "join-specialist",
+    name: "JOIN Specialist",
+    description: "Run three distinct successful JOIN queries.",
+    icon: "git-merge",
+    criterion: { kind: "join-queries", minimum: 3 },
+    rarity: "uncommon",
+  },
+  {
+    id: "evidence-collector",
+    name: "Evidence Collector",
+    description: "Discover six evidence sets across investigations.",
+    icon: "archive",
+    criterion: { kind: "evidence", minimum: 6 },
+    rarity: "rare",
+  },
+  {
+    id: "perfect-investigation",
+    name: "Perfect Investigation",
+    description: "Earn 1,000 points on a case.",
+    icon: "badge-check",
+    criterion: { kind: "perfect-case" },
+    rarity: "rare",
+  },
+  {
+    id: "master-investigator",
+    name: "Master Investigator",
+    description: "Complete both playable cases.",
+    icon: "trophy",
+    criterion: { kind: "cases", minimum: 2 },
+    rarity: "legendary",
+  },
+];

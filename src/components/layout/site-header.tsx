@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { navigation } from "@/config/navigation";
+import { AuthNav } from "@/components/layout/auth-nav";
 
 export function SiteHeader() {
   return (
@@ -14,11 +15,14 @@ export function SiteHeader() {
           </span>
         </Link>
         <nav aria-label="Main navigation" className="main-nav">
-          {navigation.map((item) => (
-            <Link key={item.href} href={item.href}>
-              {item.label}
-            </Link>
-          ))}
+          {navigation
+            .filter((item) => item.href !== "/sign-in")
+            .map((item) => (
+              <Link key={item.href} href={item.href}>
+                {item.label}
+              </Link>
+            ))}
+          <AuthNav />
         </nav>
         <Link
           href="/briefing"

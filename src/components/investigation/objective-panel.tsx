@@ -11,11 +11,13 @@ export function ObjectivePanel({
   progress,
   selectedId,
   onSelect,
+  saved,
 }: {
   objectives: readonly InvestigationObjective[];
   progress: InvestigationProgress;
   selectedId: string;
   onSelect: (id: string) => void;
+  saved?: boolean;
 }) {
   return (
     <section
@@ -28,7 +30,11 @@ export function ObjectivePanel({
           {progress.completedObjectiveIds.length}/{objectives.length}
         </span>
       </div>
-      <p className="workspace-muted">Session progress · not saved</p>
+      <p className="workspace-muted">
+        {saved
+          ? "Progress saved to your account"
+          : "Session progress · not saved"}
+      </p>
       <ol className="objective-list">
         {objectives.map((objective, index) => {
           const status = getObjectiveStatus(objective, progress);

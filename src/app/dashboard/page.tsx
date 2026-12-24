@@ -16,6 +16,8 @@ import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar";
 import { CaseCard, DifficultyBadge } from "@/components/dashboard/case-card";
 import { DailyChallenge } from "@/components/dashboard/daily-challenge";
 import { Reveal } from "@/components/shared/reveal";
+import { SessionSummary } from "@/components/dashboard/session-summary";
+import { levelForXp } from "@/lib/game/levels";
 
 export const metadata: Metadata = {
   title: "Detective dashboard",
@@ -70,7 +72,7 @@ export default function DashboardPage() {
                 className="progress-track"
                 role="progressbar"
                 aria-valuenow={detective.xp}
-                aria-valuemin={0}
+                aria-valuemin={levelForXp(detective.xp).currentLevelXp}
                 aria-valuemax={detective.nextLevelXp}
                 aria-label="Experience toward next level"
               >
@@ -91,6 +93,7 @@ export default function DashboardPage() {
             </div>
           </section>
         </Reveal>
+        <SessionSummary />
         <section className="dashboard-section" aria-labelledby="featured-title">
           <div className="dashboard-section-heading">
             <div>
@@ -179,10 +182,13 @@ export default function DashboardPage() {
                 <div className="progress-track">
                   <span style={{ width: `${item.progress}%` }} />
                 </div>
-                <span className="preview-note">
-                  <LockKeyhole size={14} aria-hidden="true" /> Investigation
-                  workspace coming later
-                </span>
+                <Link
+                  className="preview-note"
+                  href={`/cases/${item.id}/investigation`}
+                >
+                  <ArrowRight size={14} aria-hidden="true" /> Open investigation
+                  workspace
+                </Link>
               </article>
             ))}
           </section>
@@ -256,13 +262,14 @@ export default function DashboardPage() {
           </section>
         </div>
         <div className="dashboard-disclaimer">
-          <LockKeyhole size={15} aria-hidden="true" /> Preview data only.
-          Progress and cases are illustrative until future phases.
+          <LockKeyhole size={15} aria-hidden="true" /> Profile and case lists
+          are sample data. The session record above reflects temporary gameplay
+          in this browser view.
         </div>
       </div>
     </main>
   );
 }
 function detectorPercent() {
-  return (detective.xp / detective.nextLevelXp) * 100;
+  return levelForXp(detective.xp).percent;
 }

@@ -6,6 +6,7 @@ import "@fontsource/inter/700.css";
 import "./globals.css";
 import { site } from "@/config/site";
 import { MotionProvider } from "@/components/shared/motion-provider";
+import { GameSessionProvider } from "@/components/shared/game-session-provider";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 
@@ -25,12 +26,14 @@ export default function RootLayout({
     <html lang="en" data-scroll-behavior="smooth">
       <body>
         <MotionProvider>
-          <a className="skip-link" href="#main">
-            Skip to content
-          </a>
-          <SiteHeader />
-          {children}
-          <SiteFooter />
+          <GameSessionProvider>
+            <a className="skip-link" href="#main">
+              Skip to content
+            </a>
+            <SiteHeader />
+            {children}
+            <SiteFooter />
+          </GameSessionProvider>
         </MotionProvider>
       </body>
     </html>

@@ -2,7 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 type Mode = "sign-in" | "sign-up" | "reset";
 
@@ -24,25 +27,111 @@ const copy = {
   },
 } as const;
 
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({
+  mode,
+  initialError = "",
+}: {
+  mode: Mode;
+  initialError?: string;
+}) {
+  const router = useRouter();
+  const configured = isSupabaseConfigured();
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
+  const [pending, setPending] = useState(false);
   const details = copy[mode];
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+    if (!configured) {
+      setError("Supabase is not configured for this deployment.");
+      return;
+    }
     if (mode === "sign-up" && password !== confirmation) {
       setError("Passwords do not match.");
       return;
     }
     setError("");
-    setMessage(
-      "Account access is coming in a future phase. This form does not save or send your information.",
-    );
+    setPending(true);
+    const data = new FormData(event.currentTarget);
+    const email = String(data.get("email") ?? "").trim();
+    try {
+      const supabase = createClient();
+      if (mode === "sign-in") {
+        const { error: authError } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (authError) throw authError;
+        router.push("/account");
+        router.refresh();
+      } else if (mode === "sign-up") {
+        const fullName = String(data.get("name") ?? "").trim();
+        const { data: signedUp, error: authError } = await supabase.auth.signUp(
+          {
+            email,
+            password,
+            options: {
+              data: { full_name: fullName },
+              emailRedirectTo: `${window.location.origin}/auth/callback?next=/account`,
+            },
+          },
+        );
+        if (authError) throw authError;
+        if (signedUp.session) {
+          router.push("/account");
+          router.refresh();
+        } else
+          setMessage(
+            "Check your email for the confirmation link, then sign in.",
+          );
+      } else {
+        const { error: authError } = await supabase.auth.resetPasswordForEmail(
+          email,
+          {
+            redirectTo: `${window.location.origin}/auth/callback?next=/update-password`,
+          },
+        );
+        if (authError) throw authError;
+        setMessage(
+          "If the address has an account, a password reset link is on its way.",
+        );
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Authentication could not be completed. Please try again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function signInWithGoogle() {
+    if (!configured) return;
+    setPending(true);
+    setError("");
+    try {
+      const { error: authError } = await createClient().auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=/account`,
+        },
+      });
+      if (authError) throw authError;
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Google sign-in could not start.",
+      );
+      setPending(false);
+    }
   }
 
   return (
@@ -53,8 +142,10 @@ export function AuthForm({ mode }: { mode: Mode }) {
       <h1>{details.title}</h1>
       <p className="auth-description">{details.description}</p>
       <div className="auth-notice" role="note">
-        <LockKeyhole size={16} aria-hidden="true" /> Preview only. Accounts are
-        not active yet.
+        <LockKeyhole size={16} aria-hidden="true" />{" "}
+        {configured
+          ? "Your account and progress are protected by Supabase Auth."
+          : "Account access needs Supabase configuration. See the setup guide."}
       </div>
       <form onSubmit={submit} className="auth-form">
         {mode === "sign-up" && (
@@ -149,11 +240,25 @@ export function AuthForm({ mode }: { mode: Mode }) {
             {message}
           </p>
         )}
-        <button className="button button-primary auth-submit" type="submit">
-          {details.action}
+        <button
+          className="button button-primary auth-submit"
+          type="submit"
+          disabled={!configured || pending}
+        >
+          {pending ? "Please wait…" : details.action}
           <ArrowRight size={17} aria-hidden="true" />
         </button>
       </form>
+      {mode !== "reset" && (
+        <button
+          type="button"
+          className="button button-outline auth-submit auth-google"
+          disabled={!configured || pending}
+          onClick={() => void signInWithGoogle()}
+        >
+          Continue with Google
+        </button>
+      )}
       <div className="auth-switch">
         {mode === "sign-in" ? (
           <>

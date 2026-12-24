@@ -34,4 +34,12 @@ The Silent Platform and Harbor Lights each have three playable SQL objectives. P
 
 ## Phase 8
 
-Each playable objective has three optional hints: a gentle nudge, SQL concept guidance, and stronger table and column guidance. Players reveal them one at a time. Previously revealed hints remain visible when switching objectives during the same workspace view. The panel can be collapsed while editing. Hint use is tracked only in memory and has no effect on validation or completion. XP awards and real account integration remain unavailable.
+Each playable objective has three optional hints: a gentle nudge, SQL concept guidance, and stronger table and column guidance. Players reveal them one at a time. Previously revealed hints remain visible when switching objectives. The panel can be collapsed while editing. Hint use does not change validation outcomes.
+
+## Phase 9
+
+Completing objectives and cases awards deterministic XP. Hint use, focused result checks, and case completion contribute to a score capped at 1,000 points per case. A case completion panel explains the score and rewards. Levels and eight typed achievements reflect activity in the current React session. The dashboard shows a separate live session record alongside clearly labeled sample profile and case data. Query text history is tab-session storage.
+
+## Phase 10
+
+Supabase Auth connects the account screens to email/password registration, sign-in, Google OAuth, password recovery, and sign-out. A protected detective desk shows saved progress and investigation history. A versioned PostgreSQL migration creates auth-linked profiles, user progress, cases, objectives, achievements, and sessions with own-row RLS. Database functions award XP and scores transactionally after result-based checks. Authenticated progress restores after refresh; guest progress stays in memory. The integration requires the environment variables and migration described in `docs/DATABASE_SETUP.md`. Live remote verification remains pending until a Supabase project is configured.

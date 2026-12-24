@@ -1,10 +1,22 @@
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/shared/auth-form";
 export const metadata: Metadata = { title: "Sign in" };
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error } = await searchParams;
   return (
     <main id="main" className="container auth-page">
-      <AuthForm mode="sign-in" />
+      <AuthForm
+        mode="sign-in"
+        initialError={
+          error === "invalid-link"
+            ? "The sign-in link is invalid or expired. Please try again."
+            : ""
+        }
+      />
     </main>
   );
 }

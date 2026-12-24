@@ -1,4 +1,6 @@
 import { caseFiles, type CaseDifficulty, type CaseStatus } from "@/data/cases";
+import { achievementCatalog } from "@/data/achievements";
+import { levelForXp } from "@/lib/game/levels";
 export type Difficulty = CaseDifficulty;
 export interface CasePreview {
   id: string;
@@ -40,10 +42,10 @@ export interface DetectiveDashboardData {
 export const dashboardData: DetectiveDashboardData = {
   detective: {
     name: "Alex Morgan",
-    rank: "Field Investigator",
-    level: 4,
-    xp: 720,
-    nextLevelXp: 1000,
+    rank: levelForXp(820).rank,
+    level: levelForXp(820).level,
+    xp: 820,
+    nextLevelXp: levelForXp(820).nextLevelXp,
     completedCases: 2,
   },
   featuredCaseId: "midnight-ledger",
@@ -57,26 +59,12 @@ export const dashboardData: DetectiveDashboardData = {
     status: file.status,
     progress: file.id === "silent-platform" ? 42 : undefined,
   })),
-  achievements: [
-    {
-      id: "first-lead",
-      name: "First Lead",
-      description: "Open your first case",
-      earned: true,
-    },
-    {
-      id: "pattern",
-      name: "Pattern Finder",
-      description: "Connect three clues",
-      earned: true,
-    },
-    {
-      id: "closer",
-      name: "Case Closer",
-      description: "Complete five cases",
-      earned: false,
-    },
-  ],
+  achievements: achievementCatalog.slice(0, 3).map((item, index) => ({
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    earned: index < 2,
+  })),
   dailyChallenge: {
     title: "The Missing Hour",
     description:
