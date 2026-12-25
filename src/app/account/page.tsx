@@ -89,12 +89,18 @@ export default async function AccountPage() {
   const achievements = (achievementsResponse.data ?? []) as AchievementRow[];
   const sessions = (sessionsResponse.data ?? []) as SessionRow[];
   const level = levelForXp(progress.xp);
+  const { data: isAdmin } = await supabase.rpc("is_case_admin");
   return (
     <main id="main" className="container account-page">
       <div className="section-kicker">
         <span /> Authenticated detective desk
       </div>
       <h1>{profile.display_name}</h1>
+      {isAdmin === true && (
+        <Link className="button button-outline" href="/admin">
+          Admin workspace
+        </Link>
+      )}
       <p className="workspace-muted">
         Saved to your account. Your SQL queries still run only in the browser.
       </p>

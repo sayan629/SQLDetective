@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import { Archive } from "lucide-react";
 import { CaseLibrary } from "@/components/cases/case-library";
+import { caseFiles } from "@/data/cases";
+import { managedRuntime } from "@/lib/managed-runtime";
+import { publishedManagedCases } from "@/lib/supabase/managed-cases";
 export const metadata: Metadata = {
   title: "Case files",
   description: "Browse fictional SQL Detective investigation files.",
 };
-export default function CasesPage() {
+export default async function CasesPage() {
+  const managed = await publishedManagedCases();
   return (
     <main id="main" className="container archive-page">
       <div className="section-kicker">
@@ -23,7 +27,15 @@ export default function CasesPage() {
           statuses
         </span>
       </div>
-      <CaseLibrary />
+      <CaseLibrary
+        files={[
+          ...caseFiles,
+          ...managed.map(
+            (v) =>
+              managedRuntime("managed-" + v.version_id, v.document).caseFile,
+          ),
+        ]}
+      />
     </main>
   );
 }

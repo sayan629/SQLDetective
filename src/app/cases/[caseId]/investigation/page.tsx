@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Database, LockKeyhole } from "lucide-react";
 import { caseFiles, getCaseFile } from "@/data/cases";
 import { hasInvestigationDataset } from "@/lib/sql/datasets";
 import { InvestigationWorkspace } from "@/components/investigation/investigation-workspace";
+import {
+  managedCaseDocument,
+  publishedCaseVersionForSlug,
+} from "@/lib/supabase/managed-cases";
+import { managedRuntime } from "@/lib/managed-runtime";
 
 export const metadata: Metadata = { title: "Investigation workspace" };
 export function generateStaticParams() {
@@ -17,7 +22,21 @@ export default async function InvestigationPage({
 }: {
   params: Promise<{ caseId: string }>;
 }) {
-  const file = getCaseFile((await params).caseId);
+  const id = (await params).caseId;
+  const document = await managedCaseDocument(id);
+  if (document)
+    return (
+      <InvestigationWorkspace
+        key={id}
+        caseFile={managedRuntime(id, document).caseFile}
+        document={document}
+      />
+    );
+  const file = getCaseFile(id);
+  if (!file) {
+    const version = await publishedCaseVersionForSlug(id);
+    if (version) redirect("/cases/" + version + "/investigation");
+  }
   if (!file || file.status === "locked") notFound();
   if (hasInvestigationDataset(file.id))
     return <InvestigationWorkspace key={file.id} caseFile={file} />;

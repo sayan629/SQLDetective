@@ -17,6 +17,7 @@ const items = [
   { label: "Completed", href: "#completed", icon: CircleCheck },
   { label: "Daily challenge", href: "#daily-challenge", icon: Target },
   { label: "Achievements", href: "#achievements", icon: Trophy },
+  { label: "Leaderboard", href: "/leaderboard", icon: Trophy },
 ] as const;
 
 export function DashboardSidebar() {

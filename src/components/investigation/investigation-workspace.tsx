@@ -15,6 +15,8 @@ import {
   Trash2,
 } from "lucide-react";
 import type { CaseFile } from "@/data/cases";
+import type { CaseDocument } from "@/lib/managed-case";
+import { managedRuntime } from "@/lib/managed-runtime";
 import { BrowserSqlEngine } from "@/lib/sql/engine";
 import { readInvestigationSchema, type SchemaTable } from "@/lib/sql/schema";
 import type { QueryResult, SqlEngineStatus } from "@/types/sql-engine";
@@ -164,17 +166,32 @@ function ResultsPanel({
   );
 }
 
-export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
+export function InvestigationWorkspace({
+  caseFile,
+  document,
+}: {
+  caseFile: CaseFile;
+  document?: CaseDocument;
+}) {
   const game = useGameSession();
   const recordQuery = game.recordQuery;
   const currentCase = caseSession(game.state, caseFile.id);
   const progress = currentCase.progress;
   const hintProgress = currentCase.hints;
   const objectives = useMemo(
-    () => getCaseObjectives(caseFile.id),
-    [caseFile.id],
+    () =>
+      document
+        ? managedRuntime(caseFile.id, document).objectives
+        : getCaseObjectives(caseFile.id),
+    [caseFile.id, document],
   );
-  const caseHints = useMemo(() => getCaseHints(caseFile.id), [caseFile.id]);
+  const caseHints = useMemo(
+    () =>
+      document
+        ? managedRuntime(caseFile.id, document).hints
+        : getCaseHints(caseFile.id),
+    [caseFile.id, document],
+  );
   const engineRef = useRef<BrowserSqlEngine | null>(null);
   const editorRef = useRef<SqlEditorHandle | null>(null);
   const busyRef = useRef(false);
@@ -261,7 +278,7 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
     });
     void (async () => {
       try {
-        await engine.loadInvestigation(caseFile.id);
+        await engine.loadInvestigation(caseFile.id, document);
         const nextTables = await readInvestigationSchema(engine);
         if (active) {
           setTables(nextTables);
@@ -280,7 +297,7 @@ export function InvestigationWorkspace({ caseFile }: { caseFile: CaseFile }) {
       engineRef.current = null;
       void engine.dispose();
     };
-  }, [caseFile.id]);
+  }, [caseFile.id, document]);
 
   const runQuery = async () => {
     const engine = engineRef.current;

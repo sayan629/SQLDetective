@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { navigation } from "@/config/navigation";
 import { AuthNav } from "@/components/layout/auth-nav";
+import { NavigationLink } from "@/components/layout/navigation-link";
 
 export function SiteHeader() {
   return (
@@ -18,9 +19,11 @@ export function SiteHeader() {
           {navigation
             .filter((item) => item.href !== "/sign-in")
             .map((item) => (
-              <Link key={item.href} href={item.href}>
-                {item.label}
-              </Link>
+              <NavigationLink
+                key={item.href}
+                href={item.href}
+                label={item.label}
+              />
             ))}
           <AuthNav />
         </nav>

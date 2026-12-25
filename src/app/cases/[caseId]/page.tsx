@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import Image from "next/image";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +14,18 @@ import {
   UserRound,
 } from "lucide-react";
 import { caseFiles, getCaseFile } from "@/data/cases";
+import {
+  managedCaseDocument,
+  publishedCaseVersionForSlug,
+} from "@/lib/supabase/managed-cases";
+import { managedRuntime } from "@/lib/managed-runtime";
+
+async function resolveCase(id: string) {
+  const existing = getCaseFile(id);
+  if (existing) return existing;
+  const document = await managedCaseDocument(id);
+  return document ? managedRuntime(id, document).caseFile : undefined;
+}
 
 export function generateStaticParams() {
   return caseFiles.map((file) => ({ caseId: file.id }));
@@ -22,7 +35,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ caseId: string }>;
 }): Promise<Metadata> {
-  const file = getCaseFile((await params).caseId);
+  const file = await resolveCase((await params).caseId);
   return {
     title: file?.title ?? "Case not found",
     description: file?.description,
@@ -33,8 +46,12 @@ export default async function CaseDetailPage({
 }: {
   params: Promise<{ caseId: string }>;
 }) {
-  const file = getCaseFile((await params).caseId);
-  if (!file) notFound();
+  const file = await resolveCase((await params).caseId);
+  if (!file) {
+    const version = await publishedCaseVersionForSlug((await params).caseId);
+    if (version) redirect("/cases/" + version);
+    notFound();
+  }
   const locked = file.status === "locked";
   return (
     <main id="main" className="container case-detail">
@@ -42,6 +59,15 @@ export default async function CaseDetailPage({
         <ArrowLeft size={16} aria-hidden="true" /> All case files
       </Link>
       <div className="detail-hero">
+        {file.cover && (
+          <Image
+            src={file.cover}
+            alt=""
+            width={900}
+            height={300}
+            className="managed-cover"
+          />
+        )}
         <div className="section-kicker">
           <span /> Classified / {file.category}
         </div>

@@ -33,3 +33,25 @@ Use two test accounts to check registration, confirmation (if enabled), sign-in,
 For a database-side RLS isolation check without creating lasting accounts, run `supabase/tests/rls_isolation.sql` in the Supabase SQL Editor. It creates two temporary auth users in a transaction, simulates each authenticated role, checks own-row visibility and direct XP write denial, then rolls back. Look for the final `PASS` row. This database-role test supplements, but does not replace, a browser test with two real signed-in accounts.
 
 For direct live integration verification, `tests/live-supabase.mjs` creates two temporary email/password users, checks own-row RLS and reward behavior, signs into the application in a separate headless Chrome session, reloads, signs out, and deletes the test users. It needs a **server-only** `SUPABASE_SERVICE_ROLE_KEY` in an ignored `.env.test.local` file. Never prefix that name with `NEXT_PUBLIC_`, put it in browser code, or commit the file. Run `node tests/live-supabase.mjs` while `pnpm dev` serves `http://localhost:3000`. The script reports whether public registration succeeded or required admin creation because confirmation mail could not be delivered; these are distinct outcomes. Remove `.env.test.local` after verification.
+
+## Phase 11 leaderboard
+
+Apply `202612230001_phase11.sql` after Phase 10. The `global_leaderboard` function returns a limited public projection to anonymous and authenticated callers. It ranks persisted XP descending, completed case count descending, then an independently generated public UUID ascending. No historical tie timestamp is assumed. The caller's position is derived from `auth.uid()`. Private tables retain their existing RLS and write permissions. See `docs/PHASE11_VERIFICATION.md` for rollback-only SQL tests.
+
+## Phase 12 administration
+
+Apply `supabase/migrations/202612240001_phase12.sql` after the Phase 10 and 11 migrations. To provision an administrator, find the intended user's UUID in Supabase Authentication > Users. In the SQL Editor, run the following with that UUID substituted.
+
+```sql
+insert into private.case_admins(user_id) values ('USER_UUID_HERE'::uuid);
+```
+
+Remove access with a matching DELETE in the SQL Editor. Never grant clients access to the private schema or add a role through user metadata. The account must sign in normally and can then open Admin workspace from My desk.
+
+Admin routes check the authenticated identity against the private allowlist. Database functions repeat the check for every mutation. Ordinary users cannot write cases, versions, audit rows or the allowlist. Published documents are public gameplay content, including expected answers, as with the existing browser validator.
+
+The editor accepts structured tables, columns, rows and references. Supported types are INTEGER, DOUBLE, VARCHAR, BOOLEAN and TIMESTAMP. Identifiers use lowercase letters, digits and underscores and begin with a letter. References specify column, table and target. Objectives have unique IDs, dependencies on earlier objectives, typed expected columns and rows, and exactly three ordered hints. Insert example structure in the editor for a starting document.
+
+Save a draft, validate and test it in browser DuckDB, then confirm publication. Each publication creates an immutable version with its own progress and validation IDs. Editing a draft leaves the active version unchanged until publication. Archive or unpublish prevents new starts; existing saved versions remain available to their owners. Restore returns the case to draft. Built-in source cases remain unchanged and cannot be edited in this interface.
+
+The audit log records management actions and dataset, objective and hint changes. Run `supabase/tests/admin_cases.sql` in the SQL Editor after migration. Its fixtures roll back.

@@ -10,6 +10,7 @@ export type CaseCategory =
 export type CaseStatus = "available" | "locked" | "in-progress" | "completed";
 export interface CaseFile {
   id: string;
+  cover?: string;
   title: string;
   description: string;
   category: CaseCategory;

@@ -4,6 +4,8 @@ import {
   type DatabaseHandle,
 } from "@/lib/sql/database";
 import { seedInvestigation, hasInvestigationDataset } from "@/lib/sql/datasets";
+import { datasetStatements } from "@/lib/managed-runtime";
+import { validateDocument, type CaseDocument } from "@/lib/managed-case";
 import { formatQueryResult, RESULT_ROW_LIMIT } from "@/lib/sql/results";
 import type {
   InvestigationId,
@@ -57,9 +59,14 @@ export class BrowserSqlEngine implements SqlEngine {
     });
   }
 
-  loadInvestigation(id: InvestigationId): Promise<void> {
+  loadInvestigation(
+    id: InvestigationId,
+    document?: CaseDocument,
+  ): Promise<void> {
     this.checkOpen();
-    if (!hasInvestigationDataset(id))
+    if (document && validateDocument(document).length)
+      return Promise.reject(new Error("Invalid managed dataset."));
+    if (!document && !hasInvestigationDataset(id))
       return Promise.reject(
         new Error(`No SQL dataset is available for ${id}.`),
       );
@@ -74,7 +81,10 @@ export class BrowserSqlEngine implements SqlEngine {
         await closeDatabase(previous);
         const next = await createDatabase();
         this.handle = next;
-        await seedInvestigation(next.connection, id);
+        if (document) {
+          for (const statement of datasetStatements(document.tables))
+            await next.connection.query(statement);
+        } else await seedInvestigation(next.connection, id);
         this.activeInvestigation = id;
         this.lastError = null;
         this.status = "ready";

@@ -10,7 +10,12 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { caseFiles, type CaseDifficulty, type CaseStatus } from "@/data/cases";
+import {
+  caseFiles,
+  type CaseFile,
+  type CaseDifficulty,
+  type CaseStatus,
+} from "@/data/cases";
 
 const difficulties: readonly (CaseDifficulty | "All difficulties")[] = [
   "All difficulties",
@@ -33,7 +38,11 @@ const statusLabel: Record<CaseStatus, string> = {
   completed: "Completed",
 };
 
-export function CaseLibrary() {
+export function CaseLibrary({
+  files = caseFiles,
+}: {
+  files?: readonly CaseFile[];
+}) {
   const reduced = useReducedMotion();
   const [query, setQuery] = useState("");
   const [difficulty, setDifficulty] = useState<
@@ -42,7 +51,7 @@ export function CaseLibrary() {
   const [status, setStatus] = useState<CaseStatus | "all">("all");
   const results = useMemo(
     () =>
-      caseFiles.filter((file) => {
+      files.filter((file) => {
         const matchesSearch = `${file.title} ${file.description}`
           .toLowerCase()
           .includes(query.trim().toLowerCase());
@@ -53,7 +62,7 @@ export function CaseLibrary() {
           (status === "all" || file.status === status)
         );
       }),
-    [query, difficulty, status],
+    [query, difficulty, status, files],
   );
   return (
     <>
