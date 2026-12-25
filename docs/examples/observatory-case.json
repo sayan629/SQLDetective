@@ -1,0 +1,125 @@
+{
+  "title": "The Observatory Blackout",
+  "description": "An astronomer is found dead during a brief blackout at a hilltop observatory.",
+  "briefing": "At 23:40 the observatory lost power for four minutes. Dr. Ada Vale was found in the control room shortly after the lights returned. Badge records and a recovered maintenance note may explain who was there.",
+  "victim": {
+    "name": "Ada Vale",
+    "occupation": "Astronomer",
+    "cause": "Suspected poisoning"
+  },
+  "incident": { "location": "Meridian Observatory", "date": "2026-02-14" },
+  "difficulty": "Beginner",
+  "minutes": 25,
+  "cover": "",
+  "tables": [
+    {
+      "name": "suspects",
+      "columns": [
+        { "name": "id", "type": "INTEGER" },
+        { "name": "name", "type": "VARCHAR" },
+        { "name": "role", "type": "VARCHAR" }
+      ],
+      "rows": [
+        [1, "Nina Orr", "Technician"],
+        [2, "Elias Finch", "Researcher"],
+        [3, "Leah Moss", "Security"]
+      ],
+      "references": []
+    },
+    {
+      "name": "access_logs",
+      "columns": [
+        { "name": "id", "type": "INTEGER" },
+        { "name": "suspect_id", "type": "INTEGER" },
+        { "name": "room", "type": "VARCHAR" },
+        { "name": "entered_at", "type": "TIMESTAMP" }
+      ],
+      "rows": [
+        [1, 1, "Control room", "2026-02-14 23:41:00"],
+        [2, 2, "Library", "2026-02-14 23:37:00"],
+        [3, 3, "Main gate", "2026-02-14 23:39:00"]
+      ],
+      "references": [
+        { "column": "suspect_id", "table": "suspects", "target": "id" }
+      ]
+    },
+    {
+      "name": "evidence",
+      "columns": [
+        { "name": "id", "type": "INTEGER" },
+        { "name": "label", "type": "VARCHAR" },
+        { "name": "suspect_id", "type": "INTEGER" },
+        { "name": "kind", "type": "VARCHAR" }
+      ],
+      "rows": [
+        [1, "Maintenance note", 1, "Document"],
+        [2, "Star chart", 2, "Document"],
+        [3, "Gate recording", 3, "Digital"]
+      ],
+      "references": [
+        { "column": "suspect_id", "table": "suspects", "target": "id" }
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "control_access",
+      "title": "Trace control room access",
+      "description": "Find the suspect who entered the control room.",
+      "instructions": "Return the suspect name in a column named name.",
+      "requires": [],
+      "expected": {
+        "columns": [{ "name": "name", "kind": "text" }],
+        "rows": [["Nina Orr"]]
+      },
+      "hints": [
+        {
+          "level": 1,
+          "title": "Inspect access",
+          "content": "Look at room entries in the access log."
+        },
+        {
+          "level": 2,
+          "title": "Filter and join",
+          "content": "Use WHERE to filter rooms and JOIN to connect suspect IDs."
+        },
+        {
+          "level": 3,
+          "title": "Connect the records",
+          "content": "Match access_logs.suspect_id to suspects.id and filter room to Control room."
+        }
+      ]
+    },
+    {
+      "id": "linked_evidence",
+      "title": "Connect the maintenance note",
+      "description": "Identify the suspect linked to the maintenance note.",
+      "instructions": "Return the exhibit label and suspect name as label and name.",
+      "requires": ["control_access"],
+      "expected": {
+        "columns": [
+          { "name": "label", "kind": "text" },
+          { "name": "name", "kind": "text" }
+        ],
+        "rows": [["Maintenance note", "Nina Orr"]]
+      },
+      "hints": [
+        {
+          "level": 1,
+          "title": "Follow the exhibit",
+          "content": "Check the evidence register for the maintenance note."
+        },
+        {
+          "level": 2,
+          "title": "Use a join",
+          "content": "JOIN can connect an evidence record to its suspect."
+        },
+        {
+          "level": 3,
+          "title": "Find the link",
+          "content": "Match evidence.suspect_id to suspects.id and filter evidence.label."
+        }
+      ]
+    }
+  ]
+}

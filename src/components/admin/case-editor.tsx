@@ -1,14 +1,18 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { manageCase } from "@/app/admin/actions";
 import {
   emptyDocument,
   validateDocument,
   type CaseDocument,
+  type DatasetTable,
+  type ManagedObjective,
 } from "@/lib/managed-case";
 import { BrowserSqlEngine } from "@/lib/sql/engine";
+import { DatasetBuilder, ObjectiveBuilder } from "./content-builders";
+import observatoryExample from "../../../docs/examples/observatory-case.json";
 
 type RecordItem = {
   id: string;
@@ -33,6 +37,15 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
   const [sort, setSort] = useState("updated");
   const [page, setPage] = useState(0);
   const [pending, start] = useTransition();
+  const editorSection = useRef<HTMLElement>(null);
+  function focusEditor() {
+    editorSection.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+      block: "start",
+    });
+  }
 
   function open(item: RecordItem | null) {
     const value = item?.document ?? emptyDocument();
@@ -42,6 +55,7 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
     setTables(JSON.stringify(value.tables, null, 2));
     setObjectives(JSON.stringify(value.objectives, null, 2));
     setMessage("");
+    focusEditor();
   }
   function documentValue(): CaseDocument {
     return {
@@ -49,6 +63,37 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       tables: JSON.parse(tables),
       objectives: JSON.parse(objectives),
     };
+  }
+  let visualTables: DatasetTable[] | null = null;
+  let visualObjectives: ManagedObjective[] | null = null;
+  try {
+    const parsedTables: unknown = JSON.parse(tables);
+    const parsedObjectives: unknown = JSON.parse(objectives);
+    if (
+      Array.isArray(parsedTables) &&
+      parsedTables.every(
+        (t) =>
+          t &&
+          Array.isArray(t.columns) &&
+          Array.isArray(t.rows) &&
+          Array.isArray(t.references),
+      )
+    )
+      visualTables = parsedTables as DatasetTable[];
+    if (
+      Array.isArray(parsedObjectives) &&
+      parsedObjectives.every(
+        (o) =>
+          o &&
+          Array.isArray(o.requires) &&
+          Array.isArray(o.hints) &&
+          Array.isArray(o.expected?.columns) &&
+          Array.isArray(o.expected?.rows),
+      )
+    )
+      visualObjectives = parsedObjectives as ManagedObjective[];
+  } catch {
+    /* Raw JSON can be corrected in the advanced editor. */
   }
   function act(action: string) {
     let value: CaseDocument;
@@ -97,7 +142,32 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       });
       setMessage(result.message);
       if (result.ok) {
-        if (action === "create") open(null);
+        if (action === "create" && result.id) {
+          const now = new Date().toISOString();
+          setSelected({
+            id: result.id,
+            slug,
+            document: value,
+            status: "draft",
+            created_at: now,
+            updated_at: now,
+          });
+          setMessage("Draft saved. You can now publish the saved version.");
+        } else if (selected) {
+          const status =
+            action === "publish"
+              ? "published"
+              : action === "archive"
+                ? "archived"
+                : action === "unpublish" || action === "restore"
+                  ? "draft"
+                  : selected.status;
+          setSelected({
+            ...selected,
+            document: action === "edit" ? value : selected.document,
+            status,
+          });
+        }
         router.refresh();
       }
     });
@@ -188,6 +258,37 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       ),
     );
   }
+  async function importDocument(file: File | undefined) {
+    if (!file) return;
+    try {
+      const value = JSON.parse(
+        (await file.text()).replace(/^\uFEFF/, ""),
+      ) as CaseDocument;
+      loadDocument(value);
+    } catch {
+      setMessage("Could not read the case JSON file.");
+    }
+  }
+  function loadDocument(value: CaseDocument) {
+    const errors = validateDocument(value);
+    if (errors.length) {
+      setMessage(errors.join(" "));
+      return;
+    }
+    setSelected(null);
+    setDoc(value);
+    setSlug(
+      value.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 64),
+    );
+    setTables(JSON.stringify(value.tables, null, 2));
+    setObjectives(JSON.stringify(value.objectives, null, 2));
+    setMessage("Case loaded. Review the details, then save your draft.");
+    focusEditor();
+  }
   const filtered = cases
     .filter(
       (c) =>
@@ -208,6 +309,45 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         <span /> Administration
       </div>
       <h1>Case management</h1>
+      <p className="admin-intro">
+        Create a case, check its records, then publish a version for detectives.
+      </p>
+      <section
+        className="leaderboard-surface admin-start"
+        aria-labelledby="start-case-title"
+      >
+        <div>
+          <span className="micro-label">Start here</span>
+          <h2 id="start-case-title">Create a case</h2>
+          <p>
+            Load a ready-made case or import a JSON file. You can review every
+            field before saving.
+          </p>
+        </div>
+        <div className="admin-actions">
+          <button
+            className="button button-primary"
+            onClick={() => loadDocument(observatoryExample as CaseDocument)}
+          >
+            Load Observatory example
+          </button>
+          <label className="button button-outline admin-file-button">
+            Import JSON file
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={(event) => {
+                void importDocument(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </label>
+          <button className="button button-outline" onClick={() => open(null)}>
+            Start blank
+          </button>
+        </div>
+      </section>
+      <h2>Saved cases</h2>
       <div className="leaderboard-surface admin-filters">
         <label>
           Search{" "}
@@ -256,9 +396,6 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             <option value="created">Creation order</option>
           </select>
         </label>
-        <button className="button button-outline" onClick={() => open(null)}>
-          New case
-        </button>
       </div>
       <div className="admin-list">
         {filtered.slice(page * 10, page * 10 + 10).map((c) => (
@@ -284,22 +421,50 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
           <button onClick={() => setPage(page + 1)}>Next</button>
         )}
       </div>
-      <section className="leaderboard-surface admin-editor">
-        <h2>{selected ? "Edit " + selected.slug : "Create a draft"}</h2>
+      <section ref={editorSection} className="leaderboard-surface admin-editor">
+        <div>
+          <span className="micro-label">Step 1 · Case details</span>
+          <h2>{selected ? "Edit " + selected.slug : "Review your draft"}</h2>
+          <p className="admin-help">
+            Edit the story detectives will see. The case stays private until you
+            publish it.
+          </p>
+        </div>
         <label>
-          Public slug{" "}
+          Case URL name
           <input
             value={slug}
             disabled={!!selected}
             onChange={(e) => setSlug(e.target.value)}
           />
+          <small className="admin-help">
+            Used in the case link. Use lowercase letters, numbers and hyphens.
+          </small>
         </label>
         {(["title", "description", "briefing", "cover"] as const).map((key) => (
           <label key={key}>
-            {key}
+            {
+              {
+                title: "Case title",
+                description: "Short description",
+                briefing: "Incident briefing",
+                cover: "Cover image path (optional)",
+              }[key]
+            }
             <textarea
               value={doc[key]}
-              onChange={(e) => setDoc({ ...doc, [key]: e.target.value })}
+              onChange={(e) => {
+                setDoc({ ...doc, [key]: e.target.value });
+                if (key === "title" && !selected) {
+                  setSlug(
+                    e.target.value
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, "-")
+                      .replace(/^-|-$/g, "")
+                      .slice(0, 64),
+                  );
+                }
+              }}
             />
           </label>
         ))}
@@ -357,25 +522,62 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             />
           </label>
         ))}
-        <label>
-          Dataset tables, columns, rows and relationships (JSON)
-          <textarea
-            className="admin-code"
-            value={tables}
-            onChange={(e) => setTables(e.target.value)}
-          />
-        </label>
-        <button className="button button-outline" onClick={insertExample}>
-          Insert example structure
-        </button>
-        <label>
-          Objectives, dependencies, expected results and three hints (JSON)
-          <textarea
-            className="admin-code"
-            value={objectives}
-            onChange={(e) => setObjectives(e.target.value)}
-          />
-        </label>
+        <details className="admin-advanced">
+          <summary>Step 2 · Edit evidence and database tables</summary>
+          {visualTables ? (
+            <DatasetBuilder
+              tables={visualTables}
+              onChange={(items) => setTables(JSON.stringify(items, null, 2))}
+            />
+          ) : (
+            <p role="alert">Correct the dataset in Advanced JSON below.</p>
+          )}
+        </details>
+        <details className="admin-advanced">
+          <summary>Step 3 · Edit objectives and hints</summary>
+          {visualObjectives ? (
+            <ObjectiveBuilder
+              objectives={visualObjectives}
+              onChange={(items) =>
+                setObjectives(JSON.stringify(items, null, 2))
+              }
+            />
+          ) : (
+            <p role="alert">Correct the objectives in Advanced JSON below.</p>
+          )}
+        </details>
+        <details className="admin-advanced">
+          <summary>Advanced JSON</summary>
+          <p className="admin-help">
+            Optional text editor for the same data shown in the forms above.
+          </p>
+          <label>
+            SQL dataset (JSON)
+            <textarea
+              className="admin-code"
+              value={tables}
+              onChange={(e) => setTables(e.target.value)}
+            />
+          </label>
+          <button className="button button-outline" onClick={insertExample}>
+            Insert example structure
+          </button>
+          <label>
+            Objectives and hints (JSON)
+            <textarea
+              className="admin-code"
+              value={objectives}
+              onChange={(e) => setObjectives(e.target.value)}
+            />
+          </label>
+        </details>
+        <div className="admin-review">
+          <span className="micro-label">Step 4 · Check and publish</span>
+          <p className="admin-help">
+            Test the dataset, save your draft, then publish the saved version
+            when it appears in Saved cases.
+          </p>
+        </div>
         <div className="admin-actions">
           <button
             className="button button-outline"

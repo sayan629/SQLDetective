@@ -9,7 +9,7 @@ export async function manageCase(input: {
   id: string | null;
   slug: string;
   document: unknown;
-}): Promise<{ ok: boolean; message: string }> {
+}): Promise<{ ok: boolean; message: string; id?: string }> {
   const client = await requireCaseAdmin();
   if (!client) return { ok: false, message: "Administrator access required." };
   if (
@@ -36,7 +36,7 @@ export async function manageCase(input: {
       return { ok: false, message: "Invalid case document." };
     }
   }
-  const { error } = await client.rpc("manage_case", {
+  const { data: id, error } = await client.rpc("manage_case", {
     p_action: input.action,
     p_id: input.id,
     p_slug: input.slug,
@@ -53,5 +53,9 @@ export async function manageCase(input: {
     };
   revalidatePath("/admin", "layout");
   revalidatePath("/cases");
-  return { ok: true, message: "Change saved." };
+  return {
+    ok: true,
+    message: "Change saved.",
+    id: typeof id === "string" ? id : undefined,
+  };
 }
