@@ -41,6 +41,10 @@ import {
 type HistoryEntry = { query: string; at: number };
 const START_QUERY = "SELECT * FROM suspects ORDER BY id LIMIT 10";
 const HISTORY_LIMIT = 25;
+const STACKED_WORKSPACE = "(max-width: 950px)";
+const MIN_SIDEBAR_WIDTH = 220;
+const MAX_SIDEBAR_WIDTH = 420;
+const MIN_MAIN_WIDTH = 360;
 function historyKey(caseId: string) {
   return `sql-detective:query-history:${caseId}`;
 }
@@ -125,7 +129,12 @@ function ResultsPanel({
           {result.rows.length === 0 && (
             <p className="results-empty">Query completed. No rows matched.</p>
           )}
-          <div className="engine-table-scroll">
+          <div
+            className="engine-table-scroll"
+            role="region"
+            aria-label="Scrollable query results"
+            tabIndex={0}
+          >
             <table>
               <thead>
                 <tr>
@@ -194,6 +203,14 @@ export function InvestigationWorkspace({
   );
   const engineRef = useRef<BrowserSqlEngine | null>(null);
   const editorRef = useRef<SqlEditorHandle | null>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const collapseRef = useRef<HTMLButtonElement>(null);
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const resizeRef = useRef<{
+    x: number;
+    width: number;
+    pointerId: number;
+  } | null>(null);
   const busyRef = useRef(false);
   const [status, setStatus] = useState<SqlEngineStatus>("loading");
   const [loadError, setLoadError] = useState("");
@@ -246,11 +263,13 @@ export function InvestigationWorkspace({
   );
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      if (window.matchMedia("(max-width: 760px)").matches)
-        setSidebarOpen(false);
-    });
-    return () => cancelAnimationFrame(frame);
+    const media = window.matchMedia(STACKED_WORKSPACE);
+    const closeOnNarrow = () => {
+      if (media.matches) setSidebarOpen(false);
+    };
+    closeOnNarrow();
+    media.addEventListener("change", closeOnNarrow);
+    return () => media.removeEventListener("change", closeOnNarrow);
   }, []);
 
   useEffect(() => {
@@ -400,21 +419,16 @@ export function InvestigationWorkspace({
   const retry = () => {
     window.location.reload();
   };
-  function startResize(event: React.PointerEvent<HTMLDivElement>) {
-    if (window.innerWidth <= 760) return;
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = sidebarWidth;
-    const move = (next: PointerEvent) =>
-      setSidebarWidth(
-        Math.min(420, Math.max(220, startWidth + next.clientX - startX)),
-      );
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop, { once: true });
+  function resizeSidebar(width: number) {
+    const available = (shellRef.current?.clientWidth ?? 0) - MIN_MAIN_WIDTH - 7;
+    const max = Math.min(MAX_SIDEBAR_WIDTH, available);
+    setSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(max, width)));
+  }
+  function toggleSidebar(open: boolean) {
+    setSidebarOpen(open);
+    requestAnimationFrame(() => {
+      (open ? collapseRef.current : expandRef.current)?.focus();
+    });
   }
   return (
     <main id="main" className="workspace-page">
@@ -452,6 +466,7 @@ export function InvestigationWorkspace({
         </div>
       </div>
       <div
+        ref={shellRef}
         className="container workspace-shell"
         style={
           {
@@ -466,10 +481,11 @@ export function InvestigationWorkspace({
             <div className="workspace-sidebar-top">
               <span>CASE REFERENCE</span>
               <button
+                ref={collapseRef}
                 type="button"
                 className="icon-button"
                 aria-label="Collapse case reference"
-                onClick={() => setSidebarOpen(false)}
+                onClick={() => toggleSidebar(false)}
               >
                 <PanelLeftClose size={18} />
               </button>
@@ -506,15 +522,45 @@ export function InvestigationWorkspace({
             aria-label="Resize case reference"
             aria-orientation="vertical"
             aria-valuenow={sidebarWidth}
-            aria-valuemin={220}
-            aria-valuemax={420}
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
             tabIndex={0}
-            onPointerDown={startResize}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.currentTarget.focus();
+              resizeRef.current = {
+                x: event.clientX,
+                width: sidebarWidth,
+                pointerId: event.pointerId,
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              const drag = resizeRef.current;
+              if (drag?.pointerId === event.pointerId)
+                resizeSidebar(drag.width + event.clientX - drag.x);
+            }}
+            onPointerUp={(event) => {
+              if (resizeRef.current?.pointerId === event.pointerId) {
+                resizeRef.current = null;
+                event.currentTarget.releasePointerCapture(event.pointerId);
+              }
+            }}
+            onLostPointerCapture={() => {
+              resizeRef.current = null;
+            }}
             onKeyDown={(event) => {
-              if (event.key === "ArrowLeft")
-                setSidebarWidth((value) => Math.max(220, value - 16));
-              if (event.key === "ArrowRight")
-                setSidebarWidth((value) => Math.min(420, value + 16));
+              const widths: Record<string, number> = {
+                ArrowLeft: sidebarWidth - 16,
+                ArrowRight: sidebarWidth + 16,
+                Home: MIN_SIDEBAR_WIDTH,
+                End: MAX_SIDEBAR_WIDTH,
+              };
+              if (event.key in widths) {
+                event.preventDefault();
+                resizeSidebar(widths[event.key]);
+              }
             }}
           />
         )}
@@ -523,10 +569,11 @@ export function InvestigationWorkspace({
             <div>
               {!sidebarOpen && (
                 <button
+                  ref={expandRef}
                   type="button"
                   className="icon-button"
                   aria-label="Expand case reference"
-                  onClick={() => setSidebarOpen(true)}
+                  onClick={() => toggleSidebar(true)}
                 >
                   <PanelLeftOpen size={19} />
                 </button>

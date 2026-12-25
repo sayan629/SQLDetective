@@ -42,17 +42,20 @@ export function AuthForm({
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState(initialError);
+  const [errorField, setErrorField] = useState<"confirmation" | null>(null);
   const [pending, setPending] = useState(false);
   const details = copy[mode];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+    setErrorField(null);
     if (!configured) {
       setError("Supabase is not configured for this deployment.");
       return;
     }
     if (mode === "sign-up" && password !== confirmation) {
+      setErrorField("confirmation");
       setError("Passwords do not match.");
       return;
     }
@@ -148,7 +151,12 @@ export function AuthForm({
           ? "Your account and progress are protected by Supabase Auth."
           : "Account access needs Supabase configuration. See the setup guide."}
       </div>
-      <form onSubmit={submit} className="auth-form">
+      <form
+        onSubmit={submit}
+        className="auth-form"
+        aria-busy={pending}
+        aria-describedby={error ? "auth-form-error" : undefined}
+      >
         {mode === "sign-up" && (
           <div className="field">
             <label htmlFor="name">Your name</label>
@@ -224,6 +232,10 @@ export function AuthForm({
                 autoComplete="new-password"
                 required
                 minLength={8}
+                aria-invalid={errorField === "confirmation" || undefined}
+                aria-describedby={
+                  errorField === "confirmation" ? "auth-form-error" : undefined
+                }
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
                 placeholder="Repeat your password"
@@ -232,7 +244,7 @@ export function AuthForm({
           </div>
         )}
         {error && (
-          <p className="form-error" role="alert">
+          <p id="auth-form-error" className="form-error" role="alert">
             {error}
           </p>
         )}
@@ -250,6 +262,9 @@ export function AuthForm({
           <ArrowRight size={17} aria-hidden="true" />
         </button>
       </form>
+      <span className="sr-only" role="status">
+        {pending ? "Authentication request in progress." : ""}
+      </span>
       {mode !== "reset" && (
         <button
           type="button"

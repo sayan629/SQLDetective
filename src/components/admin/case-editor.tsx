@@ -23,6 +23,20 @@ type RecordItem = {
   updated_at: string;
 };
 
+function issueSection(
+  issue: string,
+): "metadata" | "dataset" | "objectives" | "json" {
+  if (issue.startsWith("Invalid JSON") || issue.startsWith("Malformed"))
+    return "json";
+  if (
+    /table|column|seed|relationship|references/i.test(issue) &&
+    !/objective|expected/i.test(issue)
+  )
+    return "dataset";
+  if (/objective|expected|hints|dependencies/i.test(issue)) return "objectives";
+  return "metadata";
+}
+
 export function AdminCases({ cases }: { cases: RecordItem[] }) {
   const router = useRouter();
   const [selected, setSelected] = useState<RecordItem | null>(null);
@@ -31,6 +45,10 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
   const [tables, setTables] = useState("[]");
   const [objectives, setObjectives] = useState("[]");
   const [message, setMessage] = useState("");
+  const [importError, setImportError] = useState("");
+  const [slugError, setSlugError] = useState("");
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [testing, setTesting] = useState(false);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [difficulty, setDifficulty] = useState("all");
@@ -38,7 +56,83 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
   const [page, setPage] = useState(0);
   const [pending, start] = useTransition();
   const editorSection = useRef<HTMLElement>(null);
+  const issueSummary = useRef<HTMLDivElement>(null);
+  const datasetDetails = useRef<HTMLDetailsElement>(null);
+  const objectiveDetails = useRef<HTMLDetailsElement>(null);
+  const jsonDetails = useRef<HTMLDetailsElement>(null);
+  function showIssues(issues: string[]) {
+    setValidationErrors(issues);
+    setMessage("");
+    requestAnimationFrame(() => {
+      if (
+        issues.some((issue) => issueSection(issue) === "dataset") &&
+        datasetDetails.current
+      )
+        datasetDetails.current.open = true;
+      if (
+        issues.some((issue) => issueSection(issue) === "objectives") &&
+        objectiveDetails.current
+      )
+        objectiveDetails.current.open = true;
+      if (
+        issues.some((issue) => issueSection(issue) === "json") &&
+        jsonDetails.current
+      )
+        jsonDetails.current.open = true;
+      issueSummary.current?.focus();
+    });
+  }
+  function fieldError(key: string, value: string | number) {
+    if (
+      validationErrors.includes(
+        "Complete all case, victim and incident fields.",
+      ) &&
+      key !== "cover" &&
+      key !== "minutes" &&
+      key !== "difficulty" &&
+      (typeof value !== "string" || !value.trim() || value.length > 10000)
+    )
+      return "Complete this field.";
+    if (
+      (key === "minutes" || key === "difficulty") &&
+      validationErrors.includes(
+        "Choose a difficulty and a duration between 1 and 1440 minutes.",
+      ) &&
+      ((key === "difficulty" &&
+        !["Beginner", "Intermediate", "Advanced", "Expert"].includes(
+          String(value),
+        )) ||
+        (key === "minutes" &&
+          (typeof value !== "number" ||
+            !Number.isInteger(value) ||
+            value < 1 ||
+            value > 1440)))
+    )
+      return "Check the difficulty and duration.";
+    if (
+      key === "cover" &&
+      validationErrors.includes("Cover must be empty or a local /images/ path.")
+    )
+      return "Use an empty value or a local /images/ path.";
+    return undefined;
+  }
+  function errorProps(key: string, error: string | undefined) {
+    return error
+      ? {
+          "aria-invalid": true as const,
+          "aria-describedby": "admin-error-" + key,
+        }
+      : {};
+  }
+  function inlineError(key: string, error: string | undefined) {
+    return error ? (
+      <small id={"admin-error-" + key} className="admin-field-error">
+        {error}
+      </small>
+    ) : null;
+  }
   function focusEditor() {
+    editorSection.current?.focus({ preventScroll: true });
     editorSection.current?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
@@ -55,6 +149,9 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
     setTables(JSON.stringify(value.tables, null, 2));
     setObjectives(JSON.stringify(value.objectives, null, 2));
     setMessage("");
+    setValidationErrors([]);
+    setSlugError("");
+    setImportError("");
     focusEditor();
   }
   function documentValue(): CaseDocument {
@@ -96,11 +193,13 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
     /* Raw JSON can be corrected in the advanced editor. */
   }
   function act(action: string) {
+    setValidationErrors([]);
+    setSlugError("");
     let value: CaseDocument;
     try {
       value = documentValue();
     } catch {
-      setMessage("Dataset or objective JSON is invalid.");
+      showIssues(["Invalid JSON in dataset or objectives."]);
       return;
     }
     if (action === "publish") {
@@ -141,6 +240,13 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         document: value,
       });
       setMessage(result.message);
+      if (
+        !result.ok &&
+        action === "create" &&
+        (result.message.startsWith("Use a lowercase slug") ||
+          result.message === "That slug already exists.")
+      )
+        setSlugError(result.message);
       if (result.ok) {
         if (action === "create" && result.id) {
           const now = new Date().toISOString();
@@ -177,14 +283,17 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
     try {
       value = documentValue();
     } catch {
-      setMessage("Invalid JSON.");
+      showIssues(["Invalid JSON in dataset or objectives."]);
       return;
     }
     const errors = validateDocument(value);
     if (errors.length) {
-      setMessage(errors.join(" "));
+      showIssues(errors);
       return;
     }
+    setValidationErrors([]);
+    setTesting(true);
+    setMessage("Testing dataset in browser DuckDB…");
     const engine = new BrowserSqlEngine();
     try {
       await engine.loadInvestigation("admin-preview", value);
@@ -198,6 +307,7 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       );
     } finally {
       await engine.dispose();
+      setTesting(false);
     }
   }
   function insertExample() {
@@ -260,21 +370,24 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
   }
   async function importDocument(file: File | undefined) {
     if (!file) return;
+    setImportError("");
     try {
       const value = JSON.parse(
         (await file.text()).replace(/^\uFEFF/, ""),
       ) as CaseDocument;
       loadDocument(value);
     } catch {
-      setMessage("Could not read the case JSON file.");
+      setImportError("Could not read the case JSON file.");
     }
   }
   function loadDocument(value: CaseDocument) {
+    setImportError("");
     const errors = validateDocument(value);
     if (errors.length) {
-      setMessage(errors.join(" "));
+      showIssues(errors);
       return;
     }
+    setValidationErrors([]);
     setSelected(null);
     setDoc(value);
     setSlug(
@@ -346,6 +459,11 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             Start blank
           </button>
         </div>
+        {importError && (
+          <p className="admin-field-error" role="alert">
+            {importError}
+          </p>
+        )}
       </section>
       <h2>Saved cases</h2>
       <div className="leaderboard-surface admin-filters">
@@ -362,6 +480,7 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         <label>
           Status{" "}
           <select
+            aria-label="Status"
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
@@ -376,6 +495,7 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         <label>
           Difficulty{" "}
           <select
+            aria-label="Difficulty"
             value={difficulty}
             onChange={(e) => {
               setDifficulty(e.target.value);
@@ -391,26 +511,42 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         </label>
         <label>
           Sort{" "}
-          <select value={sort} onChange={(e) => setSort(e.target.value)}>
+          <select
+            aria-label="Sort"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+          >
             <option value="updated">Updated</option>
             <option value="created">Creation order</option>
           </select>
         </label>
       </div>
-      <div className="admin-list">
+      <div className="admin-list" aria-label="Saved cases">
         {filtered.slice(page * 10, page * 10 + 10).map((c) => (
           <button
             className="leaderboard-surface admin-list-item"
             key={c.id}
             onClick={() => open(c)}
+            aria-current={selected?.id === c.id ? "true" : undefined}
           >
-            <strong>{c.document.title || c.slug}</strong>
-            <span>
-              {c.status} · {c.document.difficulty}
+            <span className="admin-list-copy">
+              <strong>{c.document.title || c.slug}</strong>
+              <span>{c.document.description}</span>
+            </span>
+            <span className="admin-list-tags">
+              <span className={"admin-status admin-status-" + c.status}>
+                {c.status}
+              </span>
+              <span>{c.document.difficulty}</span>
+              <span className="admin-open-label">Open case</span>
             </span>
           </button>
         ))}
-        {!filtered.length && <p>No matching cases.</p>}
+        {!filtered.length && (
+          <p className="admin-empty" role="status">
+            No matching cases.
+          </p>
+        )}
       </div>
       <div className="leaderboard-pagination">
         {page > 0 && (
@@ -421,7 +557,11 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
           <button onClick={() => setPage(page + 1)}>Next</button>
         )}
       </div>
-      <section ref={editorSection} className="leaderboard-surface admin-editor">
+      <section
+        ref={editorSection}
+        className="leaderboard-surface admin-editor"
+        tabIndex={-1}
+      >
         <div>
           <span className="micro-label">Step 1 · Case details</span>
           <h2>{selected ? "Edit " + selected.slug : "Review your draft"}</h2>
@@ -430,114 +570,182 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             publish it.
           </p>
         </div>
-        <label>
-          Case URL name
-          <input
-            value={slug}
-            disabled={!!selected}
-            onChange={(e) => setSlug(e.target.value)}
-          />
-          <small className="admin-help">
-            Used in the case link. Use lowercase letters, numbers and hyphens.
-          </small>
-        </label>
-        {(["title", "description", "briefing", "cover"] as const).map((key) => (
-          <label key={key}>
-            {
-              {
-                title: "Case title",
-                description: "Short description",
-                briefing: "Incident briefing",
-                cover: "Cover image path (optional)",
-              }[key]
-            }
-            <textarea
-              value={doc[key]}
+        {validationErrors.length > 0 && (
+          <div
+            ref={issueSummary}
+            className="admin-issue-summary"
+            role="alert"
+            tabIndex={-1}
+          >
+            <strong>Validation needs attention</strong>
+            <ul>
+              {validationErrors.map((issue) => (
+                <li key={issue}>
+                  <a href={"#admin-section-" + issueSection(issue)}>{issue}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div
+          className="admin-metadata"
+          id="admin-section-metadata"
+          tabIndex={-1}
+        >
+          <label>
+            Case URL name
+            <input
+              value={slug}
+              disabled={!!selected}
+              {...errorProps("slug", slugError || undefined)}
               onChange={(e) => {
-                setDoc({ ...doc, [key]: e.target.value });
-                if (key === "title" && !selected) {
-                  setSlug(
-                    e.target.value
-                      .toLowerCase()
-                      .replace(/[^a-z0-9]+/g, "-")
-                      .replace(/^-|-$/g, "")
-                      .slice(0, 64),
-                  );
-                }
+                setSlug(e.target.value);
+                setSlugError("");
               }}
             />
+            {inlineError("slug", slugError || undefined)}
+            <small className="admin-help">
+              Used in the case link. Use lowercase letters, numbers and hyphens.
+            </small>
           </label>
-        ))}
-        <label>
-          Difficulty{" "}
-          <select
-            value={doc.difficulty}
-            onChange={(e) =>
-              setDoc({
-                ...doc,
-                difficulty: e.target.value as CaseDocument["difficulty"],
-              })
-            }
-          >
-            {["Beginner", "Intermediate", "Advanced", "Expert"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Minutes{" "}
-          <input
-            type="number"
-            value={doc.minutes}
-            onChange={(e) =>
-              setDoc({ ...doc, minutes: Number(e.target.value) })
-            }
-          />
-        </label>
-        {(["name", "occupation", "cause"] as const).map((key) => (
-          <label key={key}>
-            Victim {key}
-            <input
-              value={doc.victim[key]}
+          {(["title", "description", "briefing", "cover"] as const).map(
+            (key) => (
+              <label key={key}>
+                {
+                  {
+                    title: "Case title",
+                    description: "Short description",
+                    briefing: "Incident briefing",
+                    cover: "Cover image path (optional)",
+                  }[key]
+                }
+                <textarea
+                  value={doc[key]}
+                  {...errorProps(key, fieldError(key, doc[key]))}
+                  onChange={(e) => {
+                    setDoc({ ...doc, [key]: e.target.value });
+                    if (key === "title" && !selected) {
+                      setSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "-")
+                          .replace(/^-|-$/g, "")
+                          .slice(0, 64),
+                      );
+                    }
+                  }}
+                />
+                {inlineError(key, fieldError(key, doc[key]))}
+              </label>
+            ),
+          )}
+          <label>
+            Difficulty{" "}
+            <select
+              value={doc.difficulty}
+              {...errorProps(
+                "difficulty",
+                fieldError("difficulty", doc.difficulty),
+              )}
               onChange={(e) =>
                 setDoc({
                   ...doc,
-                  victim: { ...doc.victim, [key]: e.target.value },
+                  difficulty: e.target.value as CaseDocument["difficulty"],
                 })
               }
-            />
+            >
+              {["Beginner", "Intermediate", "Advanced", "Expert"].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+            {inlineError(
+              "difficulty",
+              fieldError("difficulty", doc.difficulty),
+            )}
           </label>
-        ))}
-        {(["location", "date"] as const).map((key) => (
-          <label key={key}>
-            Incident {key}
+          <label>
+            Minutes{" "}
             <input
-              value={doc.incident[key]}
+              type="number"
+              value={doc.minutes}
+              {...errorProps("minutes", fieldError("minutes", doc.minutes))}
               onChange={(e) =>
-                setDoc({
-                  ...doc,
-                  incident: { ...doc.incident, [key]: e.target.value },
-                })
+                setDoc({ ...doc, minutes: Number(e.target.value) })
               }
             />
+            {inlineError("minutes", fieldError("minutes", doc.minutes))}
           </label>
-        ))}
-        <details className="admin-advanced">
+          {(["name", "occupation", "cause"] as const).map((key) => (
+            <label key={key}>
+              Victim {key}
+              <input
+                value={doc.victim[key]}
+                {...errorProps(
+                  "victim-" + key,
+                  fieldError("victim-" + key, doc.victim[key]),
+                )}
+                onChange={(e) =>
+                  setDoc({
+                    ...doc,
+                    victim: { ...doc.victim, [key]: e.target.value },
+                  })
+                }
+              />
+              {inlineError(
+                "victim-" + key,
+                fieldError("victim-" + key, doc.victim[key]),
+              )}
+            </label>
+          ))}
+          {(["location", "date"] as const).map((key) => (
+            <label key={key}>
+              Incident {key}
+              <input
+                value={doc.incident[key]}
+                {...errorProps(
+                  "incident-" + key,
+                  fieldError("incident-" + key, doc.incident[key]),
+                )}
+                onChange={(e) =>
+                  setDoc({
+                    ...doc,
+                    incident: { ...doc.incident, [key]: e.target.value },
+                  })
+                }
+              />
+              {inlineError(
+                "incident-" + key,
+                fieldError("incident-" + key, doc.incident[key]),
+              )}
+            </label>
+          ))}
+        </div>
+        <details
+          ref={datasetDetails}
+          id="admin-section-dataset"
+          className="admin-advanced"
+        >
           <summary>Step 2 · Edit evidence and database tables</summary>
           {visualTables ? (
             <DatasetBuilder
               tables={visualTables}
+              errors={validationErrors}
               onChange={(items) => setTables(JSON.stringify(items, null, 2))}
             />
           ) : (
             <p role="alert">Correct the dataset in Advanced JSON below.</p>
           )}
         </details>
-        <details className="admin-advanced">
+        <details
+          ref={objectiveDetails}
+          id="admin-section-objectives"
+          className="admin-advanced"
+        >
           <summary>Step 3 · Edit objectives and hints</summary>
           {visualObjectives ? (
             <ObjectiveBuilder
               objectives={visualObjectives}
+              errors={validationErrors}
               onChange={(items) =>
                 setObjectives(JSON.stringify(items, null, 2))
               }
@@ -546,7 +754,11 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             <p role="alert">Correct the objectives in Advanced JSON below.</p>
           )}
         </details>
-        <details className="admin-advanced">
+        <details
+          ref={jsonDetails}
+          id="admin-section-json"
+          className="admin-advanced"
+        >
           <summary>Advanced JSON</summary>
           <p className="admin-help">
             Optional text editor for the same data shown in the forms above.
@@ -581,9 +793,10 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         <div className="admin-actions">
           <button
             className="button button-outline"
+            disabled={testing}
             onClick={() => void preview()}
           >
-            Validate and test dataset
+            {testing ? "Testing dataset…" : "Validate and test dataset"}
           </button>
           <button
             className="button button-primary"
@@ -615,7 +828,9 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             </>
           )}
         </div>
-        <p role="status">{message}</p>
+        <p className="admin-action-feedback" role="status">
+          {message}
+        </p>
       </section>
     </>
   );

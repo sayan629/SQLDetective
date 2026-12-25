@@ -25,9 +25,11 @@ function cellValue(value: string, type: string): SeedCell {
 export function DatasetBuilder({
   tables,
   onChange,
+  errors = [],
 }: {
   tables: DatasetTable[];
   onChange: (tables: DatasetTable[]) => void;
+  errors?: string[];
 }) {
   function update(index: number, table: DatasetTable) {
     onChange(tables.map((t, i) => (i === index ? table : t)));
@@ -39,8 +41,24 @@ export function DatasetBuilder({
         enter the rows players can query.
       </p>
       {tables.map((table, i) => (
-        <fieldset key={i}>
+        <fieldset
+          key={i}
+          aria-describedby={
+            errors.some((e) => e.endsWith(" " + table.name)) && table.name
+              ? "table-errors-" + i
+              : undefined
+          }
+        >
           <legend>Table {i + 1}</legend>
+          {table.name && errors.some((e) => e.endsWith(" " + table.name)) && (
+            <ul id={"table-errors-" + i} className="admin-field-error">
+              {errors
+                .filter((e) => e.endsWith(" " + table.name))
+                .map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+            </ul>
+          )}
           <label>
             Table name{" "}
             <input
@@ -113,40 +131,43 @@ export function DatasetBuilder({
           </button>
           <h3>Records</h3>
           {table.rows.map((row, j) => (
-            <div className="builder-row" key={j}>
-              {table.columns.map((column, k) => (
-                <label key={k}>
-                  {column.name || "Column " + (k + 1)}
-                  <input
-                    value={String(row[k] ?? "")}
-                    onChange={(e) =>
-                      update(i, {
-                        ...table,
-                        rows: table.rows.map((r, n) =>
-                          n === j
-                            ? r.map((v, m) =>
-                                m === k
-                                  ? cellValue(e.target.value, column.type)
-                                  : v,
-                              )
-                            : r,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
-                  update(i, {
-                    ...table,
-                    rows: table.rows.filter((_, n) => n !== j),
-                  })
-                }
-              >
-                Remove row
-              </button>
+            <div className="builder-record" key={j}>
+              <h4>Record {j + 1}</h4>
+              <div className="builder-row">
+                {table.columns.map((column, k) => (
+                  <label key={k}>
+                    {column.name || "Column " + (k + 1)}
+                    <input
+                      value={String(row[k] ?? "")}
+                      onChange={(e) =>
+                        update(i, {
+                          ...table,
+                          rows: table.rows.map((r, n) =>
+                            n === j
+                              ? r.map((v, m) =>
+                                  m === k
+                                    ? cellValue(e.target.value, column.type)
+                                    : v,
+                                )
+                              : r,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    update(i, {
+                      ...table,
+                      rows: table.rows.filter((_, n) => n !== j),
+                    })
+                  }
+                >
+                  Remove row
+                </button>
+              </div>
             </div>
           ))}
           <button
@@ -243,9 +264,11 @@ export function DatasetBuilder({
 export function ObjectiveBuilder({
   objectives,
   onChange,
+  errors = [],
 }: {
   objectives: ManagedObjective[];
   onChange: (items: ManagedObjective[]) => void;
+  errors?: string[];
 }) {
   function update(index: number, objective: ManagedObjective) {
     onChange(objectives.map((o, i) => (i === index ? objective : o)));
@@ -257,8 +280,24 @@ export function ObjectiveBuilder({
         hints in increasing detail.
       </p>
       {objectives.map((o, i) => (
-        <fieldset key={i}>
+        <fieldset
+          key={i}
+          aria-describedby={
+            errors.some((e) => e.endsWith(" " + o.id)) && o.id
+              ? "objective-errors-" + i
+              : undefined
+          }
+        >
           <legend>Objective {i + 1}</legend>
+          {o.id && errors.some((e) => e.endsWith(" " + o.id)) && (
+            <ul id={"objective-errors-" + i} className="admin-field-error">
+              {errors
+                .filter((e) => e.endsWith(" " + o.id))
+                .map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+            </ul>
+          )}
           {(["id", "title", "description", "instructions"] as const).map(
             (key) => (
               <label key={key}>
@@ -440,7 +479,8 @@ export function ObjectiveBuilder({
           </button>
           <h3>Progressive hints</h3>
           {o.hints.map((h, j) => (
-            <div key={j}>
+            <div className="builder-hint" key={j}>
+              <h4>Hint {h.level}</h4>
               <label>
                 Hint {h.level} title{" "}
                 <input

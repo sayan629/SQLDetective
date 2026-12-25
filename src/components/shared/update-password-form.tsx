@@ -7,12 +7,15 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 export function UpdatePasswordForm() {
   const router = useRouter();
   const [error, setError] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   const [pending, setPending] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setMismatch(false);
     const data = new FormData(event.currentTarget);
     const password = String(data.get("password") ?? "");
     if (password !== data.get("confirmation")) {
+      setMismatch(true);
       setError("Passwords do not match.");
       return;
     }
@@ -50,7 +53,12 @@ export function UpdatePasswordForm() {
       <p className="auth-description">
         Your recovery link must be opened before updating your password.
       </p>
-      <form className="auth-form" onSubmit={submit}>
+      <form
+        className="auth-form"
+        onSubmit={submit}
+        aria-busy={pending}
+        aria-describedby={error ? "update-password-error" : undefined}
+      >
         <div className="field">
           <label htmlFor="new-password">New password</label>
           <input
@@ -58,6 +66,8 @@ export function UpdatePasswordForm() {
             name="password"
             type="password"
             autoComplete="new-password"
+            aria-invalid={mismatch || undefined}
+            aria-describedby={mismatch ? "update-password-error" : undefined}
             minLength={8}
             required
           />
@@ -69,12 +79,14 @@ export function UpdatePasswordForm() {
             name="confirmation"
             type="password"
             autoComplete="new-password"
+            aria-invalid={mismatch || undefined}
+            aria-describedby={mismatch ? "update-password-error" : undefined}
             minLength={8}
             required
           />
         </div>
         {error && (
-          <p className="form-error" role="alert">
+          <p id="update-password-error" className="form-error" role="alert">
             {error}
           </p>
         )}
@@ -86,6 +98,9 @@ export function UpdatePasswordForm() {
           {pending ? "Updating…" : "Update password"}
         </button>
       </form>
+      <span className="sr-only" role="status">
+        {pending ? "Updating password." : ""}
+      </span>
     </div>
   );
 }

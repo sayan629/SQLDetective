@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { NavigationLink } from "@/components/layout/navigation-link";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
-export function AuthNav() {
+export function AuthNav({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
   const [pending, setPending] = useState(false);
@@ -27,10 +27,10 @@ export function AuthNav() {
       listener.subscription.unsubscribe();
     };
   }, []);
-  if (!signedIn) return <Link href="/sign-in">Sign in</Link>;
+  if (!signedIn) return <NavigationLink href="/sign-in" label="Sign in" />;
   return (
     <>
-      <Link href="/account">My desk</Link>
+      <NavigationLink href="/account" label="My desk" />
       <button
         type="button"
         className="nav-signout"
@@ -45,6 +45,7 @@ export function AuthNav() {
             return;
           }
           setSignedIn(false);
+          onNavigate?.();
           router.push("/");
           router.refresh();
         }}
