@@ -83,7 +83,7 @@ export function AuthForm({
             password,
             options: {
               data: { full_name: fullName },
-              emailRedirectTo: `${window.location.origin}/auth/callback?next=/account&flow=signup`,
+              emailRedirectTo: `${window.location.origin}/auth/confirm`,
             },
           },
         );

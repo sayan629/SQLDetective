@@ -27,7 +27,9 @@ export async function GET(request: NextRequest) {
   return NextResponse.redirect(
     authRedirectUrl(
       request,
-      type === "recovery" ? "/update-password" : "/account",
+      type === "recovery"
+        ? "/update-password"
+        : "/sign-in?verified=true",
     ),
   );
 }
