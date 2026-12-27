@@ -127,7 +127,8 @@ export default function HomePage() {
               </ActionLink>
             </div>
             <p className="closing-note">
-              Account access and playable cases are coming in later phases.
+              Your investigation starts here. Sign in, explore the cases, and uncover
+              the truth one query at a time.
             </p>
           </Reveal>
         </div>
