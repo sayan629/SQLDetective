@@ -8,6 +8,7 @@ import { AchievementIcon } from "@/components/shared/achievement-icon";
 import { levelForXp } from "@/lib/game/levels";
 import { totalXp } from "@/lib/game/session";
 import type { CaseSession, GameSession } from "@/types/game";
+import { motionEase, motionTiming } from "@/components/shared/motion-presets";
 
 export function CaseCompletionPanel({
   title,
@@ -29,9 +30,12 @@ export function CaseCompletionPanel({
     <motion.section
       className="case-completion-panel"
       aria-labelledby="completion-title"
-      initial={reduced ? false : { opacity: 0, y: 18 }}
+      initial={reduced ? false : { opacity: 0.75, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduced ? 0 : 0.4 }}
+      transition={{
+        duration: reduced ? 0 : motionTiming.reveal,
+        ease: motionEase,
+      }}
     >
       <div className="completion-topline">
         <span>
@@ -64,7 +68,15 @@ export function CaseCompletionPanel({
           <span>XP earned</span>
         </div>
       </div>
-      <div className="completion-score">
+      <motion.div
+        className="completion-score"
+        initial={reduced ? false : { opacity: 0.75 }}
+        animate={{ opacity: 1 }}
+        transition={{
+          duration: reduced ? 0 : motionTiming.reveal,
+          delay: reduced ? 0 : 0.05,
+        }}
+      >
         <div>
           <span>Final case score</span>
           <strong>
@@ -78,7 +90,7 @@ export function CaseCompletionPanel({
           <span>Focused checks {completion.score.queryEfficiency}/150</span>
           <span>Case completion {completion.score.completion}/100</span>
         </div>
-      </div>
+      </motion.div>
       <div className="completion-foot">
         <div>
           <span className="micro-label">Detective level</span>
@@ -91,7 +103,15 @@ export function CaseCompletionPanel({
           View session dashboard <ArrowRight size={15} aria-hidden="true" />
         </Link>
       </div>
-      <div className="completion-achievements">
+      <motion.div
+        className="completion-achievements"
+        initial={reduced ? false : { opacity: 0.75 }}
+        animate={{ opacity: 1 }}
+        transition={{
+          duration: reduced ? 0 : motionTiming.reveal,
+          delay: reduced ? 0 : 0.1,
+        }}
+      >
         <h3>Achievements unlocked during this case</h3>
         {unlocked.length ? (
           <ul>
@@ -108,7 +128,7 @@ export function CaseCompletionPanel({
         ) : (
           <p>No new achievements this case.</p>
         )}
-      </div>
+      </motion.div>
     </motion.section>
   );
 }

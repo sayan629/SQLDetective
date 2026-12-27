@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronDown, Lightbulb, LockKeyhole, Check } from "lucide-react";
 import type { HintProgress, InvestigationHint } from "@/types/hints";
 import { revealedHints } from "@/lib/hints/progression";
+import { motionEase, motionTiming } from "@/components/shared/motion-presets";
 
 const levelNames = [
   "Gentle nudge",
@@ -60,7 +61,10 @@ export function HintPanel({
               initial={reduced ? false : { opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={reduced ? undefined : { opacity: 0, height: 0 }}
-              transition={{ duration: reduced ? 0 : 0.22 }}
+              transition={{
+                duration: reduced ? 0 : motionTiming.interaction,
+                ease: motionEase,
+              }}
             >
               <p className="workspace-muted">
                 Reveal one clue at a time. Hints stay visible while you work on
@@ -97,8 +101,14 @@ export function HintPanel({
                       </div>
                       {isRevealed ? (
                         <div className="hint-revealed-content">
-                          <h3>{hint.title}</h3>
-                          <p>{hint.content}</p>
+                          {hint.content ? (
+                            <>
+                              <h3>{hint.title}</h3>
+                              <p>{hint.content}</p>
+                            </>
+                          ) : (
+                            <p role="status">Loading revealed hint…</p>
+                          )}
                           {hint.sqlConcept && (
                             <p className="hint-concept">
                               SQL concept: {hint.sqlConcept}

@@ -15,24 +15,34 @@ import {
   Trash2,
 } from "lucide-react";
 import type { CaseFile } from "@/data/cases";
-import type { CaseDocument } from "@/lib/managed-case";
+import type { PublicCaseDocument } from "@/lib/managed-case";
 import { managedRuntime } from "@/lib/managed-runtime";
 import { BrowserSqlEngine } from "@/lib/sql/engine";
+import { runLocalQuery } from "@/lib/sql/run-local-query";
 import { readInvestigationSchema, type SchemaTable } from "@/lib/sql/schema";
+import { displayQueryResult } from "@/lib/sql/results";
 import type { QueryResult, SqlEngineStatus } from "@/types/sql-engine";
 import {
   SqlEditor,
   type SqlEditorHandle,
 } from "@/components/investigation/sql-editor";
 import { Reveal } from "@/components/shared/reveal";
-import { getCaseObjectives } from "@/data/objectives";
-import { getCaseHints, getObjectiveHints } from "@/data/hints";
+import { getCaseObjectives } from "@/data/player-objectives";
+import { getCaseHints, getObjectiveHints } from "@/data/player-hints";
+import { readBuiltinHint } from "@/app/actions/player-content";
+import { requestObjectiveChallenge } from "@/app/actions/objective-challenge";
 import { HintPanel } from "@/components/investigation/hint-panel";
 import { CaseCompletionPanel } from "@/components/investigation/case-completion-panel";
 import { getObjectiveStatus, isCaseSolved } from "@/lib/objectives/validation";
 import { caseSession } from "@/lib/game/session";
-import { useGameSession } from "@/components/shared/game-session-provider";
+import {
+  SubmissionFailure,
+  useGameSession,
+} from "@/components/shared/game-session-provider";
+import type { SubmissionChallenge } from "@/types/game";
 import type { ObjectiveFeedback } from "@/types/objectives";
+import type { InvestigationHint } from "@/types/hints";
+import { createClient } from "@/lib/supabase/client";
 import {
   ObjectiveCheck,
   ObjectivePanel,
@@ -47,6 +57,22 @@ const MAX_SIDEBAR_WIDTH = 420;
 const MIN_MAIN_WIDTH = 360;
 function historyKey(caseId: string) {
   return `sql-detective:query-history:${caseId}`;
+}
+
+function newRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
 }
 
 function SchemaExplorer({ tables }: { tables: SchemaTable[] }) {
@@ -96,6 +122,10 @@ function ResultsPanel({
   status: SqlEngineStatus;
   duration: number | null;
 }) {
+  const display = useMemo(
+    () => (result ? displayQueryResult(result) : null),
+    [result],
+  );
   return (
     <section className="workspace-results" aria-labelledby="results-title">
       <div className="workspace-panel-heading">
@@ -138,7 +168,7 @@ function ResultsPanel({
             <table>
               <thead>
                 <tr>
-                  {result.columns.map((column, index) => (
+                  {display?.columns.map((column, index) => (
                     <th scope="col" key={`${column.name}-${index}`}>
                       {column.name}
                       <small>{column.type}</small>
@@ -147,7 +177,7 @@ function ResultsPanel({
                 </tr>
               </thead>
               <tbody>
-                {result.rows.map((row, index) => (
+                {display?.rows.map((row, index) => (
                   <tr key={index}>
                     {row.map((cell, cellIndex) => (
                       <td key={cellIndex}>
@@ -161,7 +191,15 @@ function ResultsPanel({
           </div>
           {result.truncated && (
             <p className="workspace-muted">
-              Showing the first {result.rowLimit} rows.
+              {result.limitsReached
+                ? `Result safety limit reached (${result.limitsReached.join(", ")}). Narrow the query before checking evidence.`
+                : `Showing the first ${result.rowLimit} rows. Narrow the query before checking evidence.`}
+            </p>
+          )}
+          {display?.shortened && !result.truncated && (
+            <p className="workspace-muted">
+              Display preview shortened. Complete eligible results remain
+              available for checking evidence.
             </p>
           )}
         </>
@@ -180,7 +218,7 @@ export function InvestigationWorkspace({
   document,
 }: {
   caseFile: CaseFile;
-  document?: CaseDocument;
+  document?: PublicCaseDocument;
 }) {
   const game = useGameSession();
   const recordQuery = game.recordQuery;
@@ -203,6 +241,8 @@ export function InvestigationWorkspace({
   );
   const engineRef = useRef<BrowserSqlEngine | null>(null);
   const editorRef = useRef<SqlEditorHandle | null>(null);
+  const [draft, setDraft] = useState(START_QUERY);
+  const [engineGeneration, setEngineGeneration] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const collapseRef = useRef<HTMLButtonElement>(null);
   const expandRef = useRef<HTMLButtonElement>(null);
@@ -218,6 +258,7 @@ export function InvestigationWorkspace({
   const [result, setResult] = useState<QueryResult | null>(null);
   const [queryError, setQueryError] = useState("");
   const [duration, setDuration] = useState<number | null>(null);
+  const [telemetry, setTelemetry] = useState({ pending: 0, failed: 0 });
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const historyRef = useRef<HistoryEntry[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -231,15 +272,94 @@ export function InvestigationWorkspace({
   );
   const [feedback, setFeedback] = useState<ObjectiveFeedback | null>(null);
   const [saveError, setSaveError] = useState("");
+  const [hintCopy, setHintCopy] = useState<Record<string, InvestigationHint>>(
+    {},
+  );
   const [checking, setChecking] = useState(false);
   const checkBusyRef = useRef(false);
+  const pendingSubmission = useRef<{
+    key: string;
+    challenge: SubmissionChallenge;
+  } | null>(null);
   const selectionTouched = useRef(false);
   const selectedObjective =
     objectives.find((objective) => objective.id === selectedObjectiveId) ??
     objectives[0];
-  const selectedHints = selectedObjective
-    ? getObjectiveHints(caseHints, selectedObjective.id)
-    : [];
+  const selectedHints = useMemo(
+    () =>
+      selectedObjective
+        ? getObjectiveHints(caseHints, selectedObjective.id)
+        : [],
+    [caseHints, selectedObjective],
+  );
+  useEffect(() => {
+    if (!selectedObjective || (document && game.mode !== "authenticated"))
+      return;
+    let active = true;
+    const revealed = selectedHints.filter((hint) =>
+      hintProgress.revealedHintIds.includes(hint.id),
+    );
+    void Promise.all(
+      revealed.map(async (hint) => {
+        if (!document) {
+          const token =
+            sessionStorage.getItem(
+              `sql-detective:hint:${selectedObjective.id}`,
+            ) ?? "";
+          return (
+            await readBuiltinHint(
+              caseFile.id,
+              selectedObjective.id,
+              hint.id,
+              token,
+            )
+          ).hint;
+        }
+        const { data, error } = await createClient().rpc(
+          "revealed_managed_hint",
+          {
+            p_case_id: caseFile.id,
+            p_objective_id: selectedObjective.id,
+            p_hint_id: hint.id,
+          },
+        );
+        if (
+          error ||
+          typeof data?.title !== "string" ||
+          typeof data?.content !== "string"
+        )
+          throw new Error("Revealed hint could not be loaded.");
+        return {
+          ...hint,
+          title: data.title as string,
+          content: data.content as string,
+        };
+      }),
+    )
+      .then((items) => {
+        if (active && items.length)
+          setHintCopy((previous) => ({
+            ...previous,
+            ...Object.fromEntries(items.map((hint) => [hint.id, hint])),
+          }));
+      })
+      .catch(() => {
+        if (active)
+          setSaveError(
+            "Revealed hint could not be loaded. Select the objective again to retry.",
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    document,
+    game.mode,
+    caseFile.id,
+    selectedObjective,
+    selectedHints,
+    hintProgress,
+  ]);
   useEffect(() => {
     if (game.mode !== "authenticated" || selectionTouched.current) return;
     const upcoming = objectives.find(
@@ -316,7 +436,7 @@ export function InvestigationWorkspace({
       engineRef.current = null;
       void engine.dispose();
     };
-  }, [caseFile.id, document]);
+  }, [caseFile.id, document, engineGeneration]);
 
   const runQuery = async () => {
     const engine = engineRef.current;
@@ -335,46 +455,51 @@ export function InvestigationWorkspace({
       ...historyRef.current.filter((item) => item.query !== query),
     ].slice(0, HISTORY_LIMIT);
     historyRef.current = nextHistory;
-    sessionStorage.setItem(
-      historyKey(caseFile.id),
-      JSON.stringify(nextHistory),
-    );
-    setHistory(nextHistory);
-    const started = performance.now();
     try {
-      const next = await engine.execute(query);
-      if (engineRef.current === engine) {
-        const sqlDuration = performance.now() - started;
-        try {
-          await recordQuery(caseFile.id, query, true);
-        } catch (cause) {
-          setSaveError(
-            cause instanceof Error
-              ? cause.message
-              : "Query activity could not be saved.",
-          );
-        }
-        setResult(next);
-        setDuration(sqlDuration);
-      }
-    } catch (cause) {
-      if (engineRef.current === engine) {
-        const sqlDuration = performance.now() - started;
-        setQueryError(cause instanceof Error ? cause.message : String(cause));
-        setDuration(sqlDuration);
-        try {
-          await recordQuery(caseFile.id, query, false);
-        } catch (syncCause) {
-          setSaveError(
-            syncCause instanceof Error
-              ? syncCause.message
-              : "Query activity could not be saved.",
-          );
-        }
-      }
+      sessionStorage.setItem(
+        historyKey(caseFile.id),
+        JSON.stringify(nextHistory),
+      );
+    } catch {
+      // Query execution still works when browser storage is unavailable.
+    }
+    setHistory(nextHistory);
+    try {
+      await runLocalQuery({
+        execute: () => engine.execute(query),
+        isActive: () => engineRef.current === engine,
+        onResult: (next, elapsed) => {
+          setResult(next);
+          setDuration(elapsed);
+        },
+        onError: (cause, elapsed) => {
+          setQueryError(cause instanceof Error ? cause.message : String(cause));
+          setDuration(elapsed);
+        },
+        recordActivity: (successful) =>
+          recordQuery(caseFile.id, query, successful),
+        onActivityStart: () =>
+          setTelemetry((current) => ({
+            ...current,
+            pending: current.pending + 1,
+          })),
+        onActivitySettled: (successful) =>
+          setTelemetry((current) => ({
+            pending: current.pending - 1,
+            failed: current.failed + (successful ? 0 : 1),
+          })),
+      });
     } finally {
-      busyRef.current = false;
-      if (engineRef.current === engine) setStatus("ready");
+      if (engineRef.current === engine) {
+        busyRef.current = false;
+        if (engine.status === "error") {
+          setDraft(editorRef.current?.getValue() ?? query);
+          setLoadError(
+            engine.lastError ?? "The case database needs to be reopened.",
+          );
+          setStatus("error");
+        } else setStatus("ready");
+      }
     }
   };
   const clearEditor = () => {
@@ -393,7 +518,48 @@ export function InvestigationWorkspace({
     setChecking(true);
     setSaveError("");
     try {
-      const next = await game.submit(selectedObjective, objectives, result);
+      if (result.truncated) {
+        setSaveError(
+          "The result was capped. Narrow the query before checking evidence.",
+        );
+        return;
+      }
+      let submission: SubmissionChallenge | undefined;
+      if (game.mode === "authenticated") {
+        const version = caseFile.id.startsWith("managed-")
+          ? caseFile.id.slice(8)
+          : "v1";
+        const key = JSON.stringify([
+          caseFile.id,
+          version,
+          selectedObjective.id,
+          result,
+        ]);
+        if (pendingSubmission.current?.key !== key) {
+          const challenge = await requestObjectiveChallenge(
+            caseFile.id,
+            version,
+            selectedObjective.id,
+          );
+          if (!challenge.ok) throw new Error(challenge.message);
+          pendingSubmission.current = {
+            key,
+            challenge: {
+              challengeId: challenge.challengeId,
+              requestId: newRequestId(),
+              caseVersion: version,
+            },
+          };
+        }
+        submission = pendingSubmission.current.challenge;
+      }
+      const next = await game.submit(
+        selectedObjective,
+        objectives,
+        result,
+        submission,
+      );
+      pendingSubmission.current = null;
       setFeedback(next);
       if (next.outcome === "correct") {
         const upcoming = objectives.find(
@@ -403,6 +569,8 @@ export function InvestigationWorkspace({
         if (upcoming) setSelectedObjectiveId(upcoming.id);
       }
     } catch (cause) {
+      if (cause instanceof SubmissionFailure && !cause.keepRequest)
+        pendingSubmission.current = null;
       setSaveError(
         cause instanceof Error ? cause.message : "Result could not be saved.",
       );
@@ -417,7 +585,14 @@ export function InvestigationWorkspace({
     setHistory([]);
   };
   const retry = () => {
-    window.location.reload();
+    busyRef.current = false;
+    setLoadError("");
+    setQueryError("");
+    setResult(null);
+    setDuration(null);
+    setTelemetry({ pending: 0, failed: 0 });
+    setStatus("loading");
+    setEngineGeneration((generation) => generation + 1);
   };
   function resizeSidebar(width: number) {
     const available = (shellRef.current?.clientWidth ?? 0) - MIN_MAIN_WIDTH - 7;
@@ -425,9 +600,13 @@ export function InvestigationWorkspace({
     setSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(max, width)));
   }
   function toggleSidebar(open: boolean) {
+    const previousFocus = window.document.activeElement;
     setSidebarOpen(open);
     requestAnimationFrame(() => {
-      (open ? collapseRef.current : expandRef.current)?.focus();
+      const active = window.document.activeElement;
+      if (active === previousFocus || active === window.document.body) {
+        (open ? collapseRef.current : expandRef.current)?.focus();
+      }
     });
   }
   return (
@@ -460,6 +639,12 @@ export function InvestigationWorkspace({
                   : "Guest session · progress not saved"}
             </span>
           </div>
+          {document && game.mode === "guest" && (
+            <p className="workspace-muted">
+              <Link href="/sign-in">Sign in</Link> to validate this case and
+              reveal its hints.
+            </p>
+          )}
         </div>
         <div className="workspace-case-mark" aria-hidden="true">
           SD / {caseFile.id.toUpperCase().replaceAll("-", " ")}
@@ -597,14 +782,25 @@ export function InvestigationWorkspace({
           {(saveError || game.syncError) && (
             <div className="workspace-load-error" role="alert">
               <CircleAlert size={18} aria-hidden="true" />
-              <p>{saveError || game.syncError}</p>
+              <div>
+                <p>{saveError || game.syncError}</p>
+                {game.syncError && (
+                  <button
+                    type="button"
+                    className="button button-outline button-small"
+                    onClick={() => void game.retrySession()}
+                  >
+                    Retry saved progress
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {status === "error" ? (
             <div className="workspace-load-error" role="alert">
               <CircleAlert size={20} aria-hidden="true" />
               <div>
-                <strong>Could not load the case database</strong>
+                <strong>Case database needs to be reopened</strong>
                 <p>{loadError}</p>
                 <button
                   type="button"
@@ -633,7 +829,7 @@ export function InvestigationWorkspace({
                 <div className="workspace-editor-wrap">
                   <SqlEditor
                     editorRef={editorRef}
-                    initialValue={START_QUERY}
+                    initialValue={draft}
                     schema={schema}
                     onRun={runQuery}
                     onClear={clearEditor}
@@ -670,6 +866,30 @@ export function InvestigationWorkspace({
                 status={status}
                 duration={duration}
               />
+              {(telemetry.pending > 0 || telemetry.failed > 0) && (
+                <div className="workspace-muted" role="status">
+                  {telemetry.pending > 0 && (
+                    <span>Syncing query activity. </span>
+                  )}
+                  {telemetry.failed > 0 && (
+                    <>
+                      <span>
+                        Some query activity could not be synced. Local results
+                        are unaffected.{" "}
+                      </span>
+                      <button
+                        type="button"
+                        className="history-clear"
+                        onClick={() =>
+                          setTelemetry((current) => ({ ...current, failed: 0 }))
+                        }
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               {selectedObjective && (
                 <ObjectiveCheck
                   objective={selectedObjective}
@@ -695,18 +915,28 @@ export function InvestigationWorkspace({
               )}
               {selectedObjective && selectedHints.length > 0 && (
                 <HintPanel
-                  hints={selectedHints}
+                  hints={selectedHints.map((hint) => hintCopy[hint.id] ?? hint)}
                   progress={hintProgress}
                   onReveal={(hintId) => {
-                    void game
-                      .reveal(caseFile.id, selectedHints, hintId)
-                      .catch((cause: unknown) =>
-                        setSaveError(
-                          cause instanceof Error
-                            ? cause.message
-                            : "Hint could not be saved.",
-                        ),
-                      );
+                    void (async () => {
+                      if (!document && game.mode !== "authenticated") {
+                        const key = `sql-detective:hint:${selectedObjective.id}`;
+                        const response = await readBuiltinHint(
+                          caseFile.id,
+                          selectedObjective.id,
+                          hintId,
+                          sessionStorage.getItem(key) ?? "",
+                        );
+                        sessionStorage.setItem(key, response.token);
+                      }
+                      await game.reveal(caseFile.id, selectedHints, hintId);
+                    })().catch((cause: unknown) =>
+                      setSaveError(
+                        cause instanceof Error
+                          ? cause.message
+                          : "Hint could not be saved.",
+                      ),
+                    );
                   }}
                 />
               )}

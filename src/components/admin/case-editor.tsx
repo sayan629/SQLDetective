@@ -1,8 +1,20 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { manageCase } from "@/app/admin/actions";
+import {
+  manageCase,
+  loadObservatoryExample,
+  loadAdminCaseVersions,
+  loadAdminCaseVersion,
+  loadAdminCase,
+  loadAdminCaseSummaries,
+} from "@/app/admin/actions";
+import type {
+  AdminCaseRecord,
+  AdminCatalogPage,
+  AdminCatalogFilters,
+} from "@/lib/case-catalog";
 import {
   emptyDocument,
   validateDocument,
@@ -12,16 +24,109 @@ import {
 } from "@/lib/managed-case";
 import { BrowserSqlEngine } from "@/lib/sql/engine";
 import { DatasetBuilder, ObjectiveBuilder } from "./content-builders";
-import observatoryExample from "../../../docs/examples/observatory-case.json";
 
-type RecordItem = {
-  id: string;
-  slug: string;
-  status: string;
-  document: CaseDocument;
-  created_at: string;
-  updated_at: string;
-};
+type RecordItem = AdminCaseRecord;
+
+function VersionHistory({
+  caseId,
+  onCopy,
+}: {
+  caseId: string;
+  onCopy: (document: CaseDocument) => void;
+}) {
+  const [versions, setVersions] = useState<Awaited<
+    ReturnType<typeof loadAdminCaseVersions>
+  > | null>(null);
+  const [error, setError] = useState("");
+  const [page, setPage] = useState(0);
+  const [pending, start] = useTransition();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  function loadPage(next: number) {
+    start(async () => {
+      setError("");
+      try {
+        setVersions(await loadAdminCaseVersions(caseId, next));
+        setPage(next);
+      } catch {
+        setError("Version history could not be loaded.");
+      }
+    });
+  }
+  return (
+    <details className="admin-advanced">
+      <summary>Published version history</summary>
+      <p className="admin-help">
+        Copy a historical version into the draft to edit it. Published versions
+        remain unchanged.
+      </p>
+      <button
+        className="button button-outline"
+        disabled={pending}
+        onClick={() => loadPage(0)}
+      >
+        {pending ? "Loading versions…" : "Load version history"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {versions?.items.length === 0 && <p>No published versions yet.</p>}
+      {versions?.items.map((version) => (
+        <div key={version.id}>
+          <button
+            className="button button-outline"
+            disabled={pending}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Replace the current editor contents with this version?",
+                )
+              )
+                start(async () => {
+                  try {
+                    const document = await loadAdminCaseVersion(
+                      caseId,
+                      version.id,
+                    );
+                    if (mounted.current) onCopy(document);
+                  } catch {
+                    if (mounted.current)
+                      setError("Version could not be loaded.");
+                  }
+                });
+            }}
+          >
+            Copy version {version.version} into draft
+          </button>{" "}
+          <time dateTime={version.created_at}>
+            {new Date(version.created_at).toLocaleDateString()}
+          </time>
+        </div>
+      ))}
+      {versions && (
+        <div className="leaderboard-pagination">
+          {versions.total > 0 &&
+            `${versions.items.length} of ${versions.total} versions`}
+          <button
+            disabled={pending || page === 0}
+            onClick={() => loadPage(page - 1)}
+          >
+            Previous
+          </button>
+          <button
+            disabled={pending || (page + 1) * 20 >= versions.total}
+            onClick={() => loadPage(page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </details>
+  );
+}
 
 function issueSection(
   issue: string,
@@ -37,7 +142,7 @@ function issueSection(
   return "metadata";
 }
 
-export function AdminCases({ cases }: { cases: RecordItem[] }) {
+export function AdminCases({ initial }: { initial: AdminCatalogPage }) {
   const router = useRouter();
   const [selected, setSelected] = useState<RecordItem | null>(null);
   const [doc, setDoc] = useState<CaseDocument>(emptyDocument);
@@ -54,6 +159,54 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
   const [difficulty, setDifficulty] = useState("all");
   const [sort, setSort] = useState("updated");
   const [page, setPage] = useState(0);
+  const [catalog, setCatalog] = useState(initial);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [opening, setOpening] = useState<string | null>(null);
+  const openRequest = useRef(0);
+  const baseline = useRef(JSON.stringify([emptyDocument(), "[]", "[]", ""]));
+  const filters = useMemo<AdminCatalogFilters>(
+    () => ({
+      search: query,
+      status,
+      difficulty,
+      sort: sort === "created" ? "created" : "updated",
+      page,
+    }),
+    [query, status, difficulty, sort, page],
+  );
+  const requestKey = JSON.stringify([filters, catalogRevision]);
+  const lastRequest = useRef(requestKey);
+  useEffect(() => {
+    if (lastRequest.current === requestKey) {
+      const timer = window.setTimeout(() => setCatalogLoading(false), 0);
+      return () => window.clearTimeout(timer);
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setCatalogLoading(true);
+      setCatalogError("");
+      void loadAdminCaseSummaries(filters)
+        .then((next) => {
+          if (active) {
+            setCatalog(next);
+            lastRequest.current = requestKey;
+          }
+        })
+        .catch(() => {
+          if (active)
+            setCatalogError("Case list unavailable. Try changing the filters.");
+        })
+        .finally(() => {
+          if (active) setCatalogLoading(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [filters, requestKey]);
   const [pending, start] = useTransition();
   const editorSection = useRef<HTMLElement>(null);
   const issueSummary = useRef<HTMLDivElement>(null);
@@ -141,18 +294,53 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
     });
   }
 
-  function open(item: RecordItem | null) {
+  function fingerprint() {
+    return JSON.stringify([doc, tables, objectives, slug]);
+  }
+  function confirmReplace() {
+    return (
+      fingerprint() === baseline.current ||
+      window.confirm("Discard unsaved changes in the current draft?")
+    );
+  }
+  function open(item: RecordItem | null, confirmed = false) {
+    if (!confirmed && !confirmReplace()) return;
+    openRequest.current++;
+    setOpening(null);
     const value = item?.document ?? emptyDocument();
+    const nextTables = JSON.stringify(value.tables, null, 2);
+    const nextObjectives = JSON.stringify(value.objectives, null, 2);
+    baseline.current = JSON.stringify([
+      value,
+      nextTables,
+      nextObjectives,
+      item?.slug ?? "",
+    ]);
     setSelected(item);
     setDoc(value);
     setSlug(item?.slug ?? "");
-    setTables(JSON.stringify(value.tables, null, 2));
-    setObjectives(JSON.stringify(value.objectives, null, 2));
+    setTables(nextTables);
+    setObjectives(nextObjectives);
     setMessage("");
     setValidationErrors([]);
     setSlugError("");
     setImportError("");
     focusEditor();
+  }
+  async function openExisting(id: string) {
+    if (!confirmReplace()) return;
+    const request = ++openRequest.current;
+    setOpening(id);
+    setCatalogError("");
+    try {
+      const item = await loadAdminCase(id);
+      if (request === openRequest.current) open(item, true);
+    } catch {
+      if (request === openRequest.current)
+        setCatalogError("Case could not be loaded.");
+    } finally {
+      if (request === openRequest.current) setOpening(null);
+    }
   }
   function documentValue(): CaseDocument {
     return {
@@ -161,43 +349,55 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       objectives: JSON.parse(objectives),
     };
   }
-  let visualTables: DatasetTable[] | null = null;
-  let visualObjectives: ManagedObjective[] | null = null;
-  try {
-    const parsedTables: unknown = JSON.parse(tables);
-    const parsedObjectives: unknown = JSON.parse(objectives);
-    if (
-      Array.isArray(parsedTables) &&
-      parsedTables.every(
-        (t) =>
-          t &&
-          Array.isArray(t.columns) &&
-          Array.isArray(t.rows) &&
-          Array.isArray(t.references),
+  const visualTables = useMemo((): DatasetTable[] | null => {
+    try {
+      const parsedTables: unknown = JSON.parse(tables);
+      if (
+        Array.isArray(parsedTables) &&
+        parsedTables.every(
+          (t) =>
+            t &&
+            Array.isArray(t.columns) &&
+            Array.isArray(t.rows) &&
+            Array.isArray(t.references),
+        )
       )
-    )
-      visualTables = parsedTables as DatasetTable[];
-    if (
-      Array.isArray(parsedObjectives) &&
-      parsedObjectives.every(
-        (o) =>
-          o &&
-          Array.isArray(o.requires) &&
-          Array.isArray(o.hints) &&
-          Array.isArray(o.expected?.columns) &&
-          Array.isArray(o.expected?.rows),
+        return parsedTables as DatasetTable[];
+    } catch {
+      /* Correct invalid JSON in the advanced editor. */
+    }
+    return null;
+  }, [tables]);
+  const visualObjectives = useMemo((): ManagedObjective[] | null => {
+    try {
+      const parsedObjectives: unknown = JSON.parse(objectives);
+      if (
+        Array.isArray(parsedObjectives) &&
+        parsedObjectives.every(
+          (o) =>
+            o &&
+            Array.isArray(o.requires) &&
+            Array.isArray(o.hints) &&
+            Array.isArray(o.expected?.columns) &&
+            Array.isArray(o.expected?.rows),
+        )
       )
-    )
-      visualObjectives = parsedObjectives as ManagedObjective[];
-  } catch {
-    /* Raw JSON can be corrected in the advanced editor. */
-  }
+        return parsedObjectives as ManagedObjective[];
+    } catch {
+      /* Correct invalid JSON in the advanced editor. */
+    }
+    return null;
+  }, [objectives]);
   function act(action: string) {
+    const savedSnapshot = fingerprint();
     setValidationErrors([]);
     setSlugError("");
     let value: CaseDocument;
     try {
-      value = documentValue();
+      value =
+        action === "create" || action === "edit"
+          ? documentValue()
+          : (selected?.document ?? emptyDocument());
     } catch {
       showIssues(["Invalid JSON in dataset or objectives."]);
       return;
@@ -248,6 +448,8 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       )
         setSlugError(result.message);
       if (result.ok) {
+        if (action === "create" || action === "edit")
+          baseline.current = savedSnapshot;
         if (action === "create" && result.id) {
           const now = new Date().toISOString();
           setSelected({
@@ -257,10 +459,14 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             status: "draft",
             created_at: now,
             updated_at: now,
+            published_version: null,
+            title: value.title,
+            description: value.description,
+            difficulty: value.difficulty,
           });
           setMessage("Draft saved. You can now publish the saved version.");
         } else if (selected) {
-          const status =
+          const status: RecordItem["status"] =
             action === "publish"
               ? "published"
               : action === "archive"
@@ -274,6 +480,7 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             status,
           });
         }
+        setCatalogRevision((current) => current + 1);
         router.refresh();
       }
     });
@@ -387,6 +594,10 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
       showIssues(errors);
       return;
     }
+    if (!confirmReplace()) return;
+    openRequest.current++;
+    setOpening(null);
+    baseline.current = JSON.stringify([emptyDocument(), "[]", "[]", ""]);
     setValidationErrors([]);
     setSelected(null);
     setDoc(value);
@@ -402,20 +613,6 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
     setMessage("Case loaded. Review the details, then save your draft.");
     focusEditor();
   }
-  const filtered = cases
-    .filter(
-      (c) =>
-        (c.slug + " " + c.document.title)
-          .toLowerCase()
-          .includes(query.toLowerCase()) &&
-        (status === "all" || c.status === status) &&
-        (difficulty === "all" || c.document.difficulty === difficulty),
-    )
-    .sort((a, b) =>
-      sort === "created"
-        ? b.created_at.localeCompare(a.created_at)
-        : b.updated_at.localeCompare(a.updated_at),
-    );
   return (
     <>
       <div className="section-kicker">
@@ -440,7 +637,13 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         <div className="admin-actions">
           <button
             className="button button-primary"
-            onClick={() => loadDocument(observatoryExample as CaseDocument)}
+            onClick={() => {
+              void loadObservatoryExample()
+                .then((example) => loadDocument(example as CaseDocument))
+                .catch(() =>
+                  setImportError("The example could not be loaded."),
+                );
+            }}
           >
             Load Observatory example
           </button>
@@ -522,38 +725,48 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         </label>
       </div>
       <div className="admin-list" aria-label="Saved cases">
-        {filtered.slice(page * 10, page * 10 + 10).map((c) => (
+        {catalog.items.map((c) => (
           <button
             className="leaderboard-surface admin-list-item"
             key={c.id}
-            onClick={() => open(c)}
+            onClick={() => void openExisting(c.id)}
             aria-current={selected?.id === c.id ? "true" : undefined}
           >
             <span className="admin-list-copy">
-              <strong>{c.document.title || c.slug}</strong>
-              <span>{c.document.description}</span>
+              <strong>{c.title || c.slug}</strong>
+              <span>{c.description}</span>
             </span>
             <span className="admin-list-tags">
               <span className={"admin-status admin-status-" + c.status}>
                 {c.status}
               </span>
-              <span>{c.document.difficulty}</span>
-              <span className="admin-open-label">Open case</span>
+              <span>{c.difficulty}</span>
+              <span className="admin-open-label">
+                {opening === c.id ? "Loading…" : "Open case"}
+              </span>
             </span>
           </button>
         ))}
-        {!filtered.length && (
+        {!catalog.items.length && (
           <p className="admin-empty" role="status">
             No matching cases.
           </p>
         )}
       </div>
+      {catalogError && (
+        <p role="alert">
+          {catalogError}{" "}
+          <button onClick={() => setCatalogRevision((n) => n + 1)}>
+            Retry
+          </button>
+        </p>
+      )}
       <div className="leaderboard-pagination">
         {page > 0 && (
           <button onClick={() => setPage(page - 1)}>Previous</button>
         )}{" "}
-        Page {page + 1}{" "}
-        {filtered.length > (page + 1) * 10 && (
+        Page {page + 1} · {catalog.total} cases {catalogLoading && "· Loading…"}{" "}
+        {catalog.total > (page + 1) * 10 && (
           <button onClick={() => setPage(page + 1)}>Next</button>
         )}
       </div>
@@ -561,6 +774,7 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
         ref={editorSection}
         className="leaderboard-surface admin-editor"
         tabIndex={-1}
+        inert={Boolean(opening)}
       >
         <div>
           <span className="micro-label">Step 1 · Case details</span>
@@ -570,6 +784,21 @@ export function AdminCases({ cases }: { cases: RecordItem[] }) {
             publish it.
           </p>
         </div>
+        {selected && (
+          <VersionHistory
+            key={selected.id + ":" + selected.updated_at}
+            caseId={selected.id}
+            onCopy={(value) => {
+              setDoc(value);
+              setTables(JSON.stringify(value.tables, null, 2));
+              setObjectives(JSON.stringify(value.objectives, null, 2));
+              setValidationErrors([]);
+              setMessage(
+                "Version copied into the editor. Save the draft to keep these changes.",
+              );
+            }}
+          />
+        )}
         {validationErrors.length > 0 && (
           <div
             ref={issueSummary}

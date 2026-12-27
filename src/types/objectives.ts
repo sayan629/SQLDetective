@@ -26,7 +26,7 @@ export interface InvestigationObjective {
   unlocksEvidence: readonly string[];
   requiresObjectiveIds: readonly string[];
   mandatory: boolean;
-  expected: ResultSpecification;
+  expected?: ResultSpecification;
 }
 
 export interface InvestigationProgress {

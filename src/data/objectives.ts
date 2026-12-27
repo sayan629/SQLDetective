@@ -1,6 +1,6 @@
 import type { InvestigationObjective } from "@/types/objectives";
 
-// Public gameplay checks. These values are bundled in the browser and are not secrets.
+// Server-side built-in answer rules. Player components import player-objectives instead.
 const objectives: readonly InvestigationObjective[] = [
   {
     id: "silent-office-access",

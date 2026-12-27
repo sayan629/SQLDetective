@@ -37,7 +37,10 @@ reset role;
 select set_config('request.jwt.claim.sub',current_setting('sql_detective.admin'),true);
 set local role authenticated;
 do $$
-declare v_case uuid; v uuid; result jsonb; case_key text; objective_key text;
+declare v_case uuid; v uuid; result jsonb; first_result jsonb; case_key text; objective_key text;
+  challenge uuid; request_id uuid := gen_random_uuid(); awarded integer;
+  columns_json jsonb := '[{"name":"name","type":"VARCHAR"}]';
+  rows_json jsonb := '[["Iris"]]';
 begin
  v_case := public.manage_case('create',null,'test-case',current_setting('sql_detective.doc')::jsonb);
  perform set_config('sql_detective.case',v_case::text,true);
@@ -58,10 +61,21 @@ begin
  case_key := 'managed-'||v::text;
  objective_key := case_key||'-identify';
  perform public.reveal_objective_hint(case_key,objective_key,objective_key||'-hint-1');
- result := public.submit_objective_result(case_key,objective_key,'[{"name":"name","type":"VARCHAR"}]','[["Iris"]]',false);
+ select challenge_id into challenge from public.issue_objective_challenge(case_key,v::text,objective_key);
+ result := public.submit_verified_objective_result(challenge,case_key,v::text,objective_key,
+   columns_json,rows_json,false,request_id);
  if result->>'outcome' is distinct from 'case-solved' then raise exception 'Managed case completion failed: %',result; end if;
- result := public.submit_objective_result(case_key,objective_key,'[{"name":"name","type":"VARCHAR"}]','[["Iris"]]',false);
- if result->>'outcome' is distinct from 'already-completed' then raise exception 'Duplicate reward allowed'; end if;
+ first_result := result;
+ select xp into awarded from public.user_progress where user_id=auth.uid();
+ result := public.submit_verified_objective_result(challenge,case_key,v::text,objective_key,
+   columns_json,rows_json,false,request_id);
+ if result is distinct from first_result or
+   (select xp from public.user_progress where user_id=auth.uid()) is distinct from awarded
+   then raise exception 'Duplicate reward allowed'; end if;
+ begin
+  perform public.issue_objective_challenge(case_key,v::text,objective_key);
+  raise exception 'Completed objective issued another challenge' using errcode='XX000';
+ exception when insufficient_privilege then null; end;
  perform public.manage_case('unpublish',v_case,'',null);
  perform public.manage_case('archive',v_case,'',null);
  perform public.manage_case('restore',v_case,'',null);

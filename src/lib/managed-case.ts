@@ -34,6 +34,17 @@ export interface CaseDocument {
   tables: DatasetTable[];
   objectives: ManagedObjective[];
 }
+
+// Player-facing data deliberately has no answer specifications or hint copy.
+export type PublicManagedObjective = Omit<
+  ManagedObjective,
+  "expected" | "hints"
+> & {
+  hints: { level: number }[];
+};
+export type PublicCaseDocument = Omit<CaseDocument, "objectives"> & {
+  objectives: PublicManagedObjective[];
+};
 export function emptyDocument(): CaseDocument {
   return {
     title: "",
@@ -97,6 +108,66 @@ function validateCaseDocument(value: unknown): string[] {
     d.cover?.includes("..")
   )
     errors.push("Cover must be empty or a local /images/ path.");
+  errors.push(...validateDataset(d.tables));
+  if (
+    !Array.isArray(d.objectives) ||
+    !d.objectives.length ||
+    d.objectives.length > 30
+  )
+    errors.push("Add 1–30 objectives.");
+  const seen = new Set<string>();
+  for (const o of Array.isArray(d.objectives) ? d.objectives : []) {
+    if (!o || !identifier.test(o.id) || seen.has(o.id)) {
+      errors.push("Objective IDs must be unique identifiers.");
+      continue;
+    }
+    if (![o.title, o.description, o.instructions].every(nonempty))
+      errors.push("Complete objective " + o.id);
+    if (!Array.isArray(o.requires) || o.requires.some((id) => !seen.has(id)))
+      errors.push("Dependencies must refer to earlier objectives in " + o.id);
+    if (
+      !o.expected ||
+      !Array.isArray(o.expected.columns) ||
+      !o.expected.columns.length ||
+      o.expected.columns.some(
+        (c) =>
+          !c ||
+          !identifier.test(c.name) ||
+          !["text", "number", "boolean", "timestamp"].includes(c.kind),
+      ) ||
+      new Set(o.expected.columns.map((c) => c?.name)).size !==
+        o.expected.columns.length ||
+      !Array.isArray(o.expected.rows) ||
+      !o.expected.rows.length ||
+      o.expected.rows.length > 500 ||
+      o.expected.rows.some(
+        (row) =>
+          !Array.isArray(row) ||
+          row.length !== o.expected.columns.length ||
+          row.some(
+            (v) =>
+              v !== null && !["string", "number", "boolean"].includes(typeof v),
+          ),
+      )
+    )
+      errors.push("Invalid expected result in " + o.id);
+    if (
+      !Array.isArray(o.hints) ||
+      o.hints.length !== 3 ||
+      o.hints.some(
+        (h, i) =>
+          !h || h.level !== i + 1 || !nonempty(h.title) || !nonempty(h.content),
+      )
+    )
+      errors.push("Provide hints in levels 1, 2, 3 for " + o.id);
+    seen.add(o.id);
+  }
+  return [...new Set(errors)].slice(0, 30);
+}
+
+export function validateDataset(tablesInput: DatasetTable[]): string[] {
+  const errors: string[] = [];
+  const d = { tables: tablesInput };
   if (!Array.isArray(d.tables) || !d.tables.length || d.tables.length > 30)
     errors.push("Add 1–30 dataset tables.");
   const tables = Array.isArray(d.tables) ? d.tables : [];
@@ -188,58 +259,5 @@ function validateCaseDocument(value: unknown): string[] {
       }
     }
   }
-  if (
-    !Array.isArray(d.objectives) ||
-    !d.objectives.length ||
-    d.objectives.length > 30
-  )
-    errors.push("Add 1–30 objectives.");
-  const seen = new Set<string>();
-  for (const o of Array.isArray(d.objectives) ? d.objectives : []) {
-    if (!o || !identifier.test(o.id) || seen.has(o.id)) {
-      errors.push("Objective IDs must be unique identifiers.");
-      continue;
-    }
-    if (![o.title, o.description, o.instructions].every(nonempty))
-      errors.push("Complete objective " + o.id);
-    if (!Array.isArray(o.requires) || o.requires.some((id) => !seen.has(id)))
-      errors.push("Dependencies must refer to earlier objectives in " + o.id);
-    if (
-      !o.expected ||
-      !Array.isArray(o.expected.columns) ||
-      !o.expected.columns.length ||
-      o.expected.columns.some(
-        (c) =>
-          !c ||
-          !identifier.test(c.name) ||
-          !["text", "number", "boolean", "timestamp"].includes(c.kind),
-      ) ||
-      new Set(o.expected.columns.map((c) => c?.name)).size !==
-        o.expected.columns.length ||
-      !Array.isArray(o.expected.rows) ||
-      !o.expected.rows.length ||
-      o.expected.rows.length > 500 ||
-      o.expected.rows.some(
-        (row) =>
-          !Array.isArray(row) ||
-          row.length !== o.expected.columns.length ||
-          row.some(
-            (v) =>
-              v !== null && !["string", "number", "boolean"].includes(typeof v),
-          ),
-      )
-    )
-      errors.push("Invalid expected result in " + o.id);
-    if (
-      !Array.isArray(o.hints) ||
-      o.hints.length !== 3 ||
-      o.hints.some(
-        (h, i) =>
-          !h || h.level !== i + 1 || !nonempty(h.title) || !nonempty(h.content),
-      )
-    )
-      errors.push("Provide hints in levels 1, 2, 3 for " + o.id);
-    seen.add(o.id);
-  }
-  return [...new Set(errors)].slice(0, 30);
+  return errors;
 }

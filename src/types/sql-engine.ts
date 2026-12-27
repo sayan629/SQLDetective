@@ -17,6 +17,8 @@ export interface QueryResult {
   rows: readonly (readonly SqlCell[])[];
   truncated: boolean;
   rowLimit: number;
+  /** Safety limits made this a preview. It must never be submitted for validation. */
+  limitsReached?: readonly ("columns" | "cells" | "cell-size" | "bytes")[];
 }
 export interface SqlEngine {
   readonly status: SqlEngineStatus;

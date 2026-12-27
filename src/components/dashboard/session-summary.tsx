@@ -8,7 +8,7 @@ import { achievementStates } from "@/lib/game/session";
 import { AchievementIcon } from "@/components/shared/achievement-icon";
 
 export function SessionSummary() {
-  const { state, mode, syncError } = useGameSession();
+  const { state, mode, syncError, retrySession } = useGameSession();
   const level = levelForXp(totalXp(state));
   const completed = Object.values(state.cases).filter(
     (item) => item.completion,
@@ -34,6 +34,18 @@ export function SessionSummary() {
                 ? syncError
                 : "Temporary progress from investigations played in this view. Reloading clears it."}
         </p>
+        {syncError && (
+          <div>
+            {mode === "authenticated" && <p role="status">{syncError}</p>}
+            <button
+              type="button"
+              className="button button-outline button-small"
+              onClick={() => void retrySession()}
+            >
+              Retry saved progress
+            </button>
+          </div>
+        )}
       </div>
       <div className="dashboard-session-stats">
         <span>

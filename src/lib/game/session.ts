@@ -1,4 +1,7 @@
-import { achievementCatalog } from "../../data/achievements.ts";
+import {
+  achievementCatalog,
+  builtinJoinObjectiveIds,
+} from "../../data/achievements.ts";
 import { createHintProgress, revealHint } from "../hints/progression.ts";
 import {
   createProgress,
@@ -97,6 +100,20 @@ function criterionMet(
         cases.reduce((count, item) => count + item.metrics.joinQueries, 0) >=
         criterion.minimum
       );
+    // Guest previews use local completions only. They never write verified events.
+    case "verified-objectives":
+      return (
+        new Set(cases.flatMap((item) => item.progress.completedObjectiveIds))
+          .size >= criterion.minimum
+      );
+    case "join-designated-objectives":
+      return (
+        new Set(
+          cases
+            .flatMap((item) => item.progress.completedObjectiveIds)
+            .filter((id) => builtinJoinObjectiveIds.includes(id)),
+        ).size >= criterion.minimum
+      );
     case "evidence":
       return (
         cases.reduce(
@@ -157,10 +174,10 @@ export function recordSqlAttempt(
       current.metrics.joinQueries +
       (isNew && /\bjoin\b/i.test(normalized) ? 1 : 0),
   };
-  return withAchievements(
-    { ...state, cases: { ...state.cases, [caseId]: { ...current, metrics } } },
-    caseId,
-  );
+  return {
+    ...state,
+    cases: { ...state.cases, [caseId]: { ...current, metrics } },
+  };
 }
 
 export function recordHintReveal(
@@ -191,6 +208,7 @@ export function recordObjectiveSubmission(
   objective: InvestigationObjective,
   objectives: readonly InvestigationObjective[],
   result: QueryResult,
+  verifiedOutcome?: "correct" | "incorrect" | "incomplete" | "empty",
 ): SubmissionUpdate {
   const current = caseSession(state, objective.caseId);
   const feedback = submitObjectiveResult(
@@ -198,6 +216,7 @@ export function recordObjectiveSubmission(
     objectives,
     current.progress,
     result,
+    verifiedOutcome,
   );
   if (feedback.outcome === "already-completed" || feedback.outcome === "locked")
     return { state, feedback };

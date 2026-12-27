@@ -1,5 +1,7 @@
 import type { HintLevel, InvestigationHint } from "@/types/hints";
 
+// Server-side built-in hint copy. Player components import player-hints instead.
+
 type HintCopy = Pick<
   InvestigationHint,
   "title" | "content" | "sqlConcept" | "exampleQuery"

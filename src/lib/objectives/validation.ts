@@ -148,6 +148,7 @@ export function submitObjectiveResult(
   objectives: readonly InvestigationObjective[],
   progress: InvestigationProgress,
   result: QueryResult,
+  verifiedOutcome?: "correct" | "incorrect" | "incomplete" | "empty",
 ): ObjectiveFeedback {
   const status = getObjectiveStatus(objective, progress);
   if (status === "completed")
@@ -163,7 +164,11 @@ export function submitObjectiveResult(
         "Complete the earlier objectives and uncover their evidence first.",
       progress,
     };
-  const outcome = validateQueryResult(objective.expected, result);
+  const outcome =
+    verifiedOutcome ??
+    (objective.expected
+      ? validateQueryResult(objective.expected, result)
+      : "incorrect");
   if (outcome === "empty")
     return {
       outcome,

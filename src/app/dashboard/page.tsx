@@ -93,7 +93,9 @@ export default function DashboardPage() {
             </div>
           </section>
         </Reveal>
-        <SessionSummary />
+        <Reveal entrance>
+          <SessionSummary />
+        </Reveal>
         <section className="dashboard-section" aria-labelledby="featured-title">
           <div className="dashboard-section-heading">
             <div>

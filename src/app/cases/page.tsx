@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { Archive } from "lucide-react";
 import { CaseLibrary } from "@/components/cases/case-library";
 import { caseFiles } from "@/data/cases";
-import { managedRuntime } from "@/lib/managed-runtime";
+import { caseCard, publishedCard } from "@/lib/case-catalog";
 import { publishedManagedCases } from "@/lib/supabase/managed-cases";
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Case files",
   description: "Browse fictional SQL Detective investigation files.",
@@ -28,13 +29,7 @@ export default async function CasesPage() {
         </span>
       </div>
       <CaseLibrary
-        files={[
-          ...caseFiles,
-          ...managed.map(
-            (v) =>
-              managedRuntime("managed-" + v.version_id, v.document).caseFile,
-          ),
-        ]}
+        files={[...caseFiles.map(caseCard), ...managed.map(publishedCard)]}
       />
     </main>
   );

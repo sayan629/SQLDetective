@@ -1,5 +1,14 @@
 import type { AchievementDefinition } from "@/types/game";
 
+// Guest previews use the same built-in designations as the database registry.
+export const builtinJoinObjectiveIds: readonly string[] = [
+  "silent-office-evidence",
+  "silent-signal-trail",
+  "harbor-pier-access",
+  "harbor-cargo-trail",
+  "harbor-gate-record",
+];
+
 export const achievementCatalog: readonly AchievementDefinition[] = [
   {
     id: "first-discovery",
@@ -28,25 +37,25 @@ export const achievementCatalog: readonly AchievementDefinition[] = [
   {
     id: "sql-explorer",
     name: "SQL Explorer",
-    description: "Run ten distinct successful queries.",
+    description: "Complete ten distinct verified investigation objectives.",
     icon: "database",
-    criterion: { kind: "unique-queries", minimum: 10 },
+    criterion: { kind: "verified-objectives", minimum: 10 },
     rarity: "uncommon",
   },
   {
     id: "join-specialist",
     name: "JOIN Specialist",
-    description: "Run three distinct successful JOIN queries.",
+    description: "Complete three verified JOIN-designated objectives.",
     icon: "git-merge",
-    criterion: { kind: "join-queries", minimum: 3 },
+    criterion: { kind: "join-designated-objectives", minimum: 3 },
     rarity: "uncommon",
   },
   {
     id: "evidence-collector",
     name: "Evidence Collector",
-    description: "Discover six evidence sets across investigations.",
+    description: "Complete six investigation objectives.",
     icon: "archive",
-    criterion: { kind: "evidence", minimum: 6 },
+    criterion: { kind: "objectives", minimum: 6 },
     rarity: "rare",
   },
   {
@@ -60,7 +69,7 @@ export const achievementCatalog: readonly AchievementDefinition[] = [
   {
     id: "master-investigator",
     name: "Master Investigator",
-    description: "Complete both playable cases.",
+    description: "Complete two distinct cases.",
     icon: "trophy",
     criterion: { kind: "cases", minimum: 2 },
     rarity: "legendary",

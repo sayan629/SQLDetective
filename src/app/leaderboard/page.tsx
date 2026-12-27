@@ -9,6 +9,7 @@ import {
   type LeaderboardResult,
 } from "@/lib/leaderboard";
 import { LeaderboardSearch } from "@/components/leaderboard/search";
+import { Reveal } from "@/components/shared/reveal";
 
 export const metadata: Metadata = { title: "Global Leaderboard" };
 export const dynamic = "force-dynamic";
@@ -59,22 +60,26 @@ export default async function LeaderboardPage({
         </div>
       ) : (
         <>
-          <section aria-label="Top detectives" className="leaderboard-podium">
-            {result.podium.map((entry) => (
-              <article
-                key={entry.key}
-                className={"leaderboard-surface podium-card rank-" + entry.rank}
-              >
-                <Medal aria-hidden="true" />
-                <span className="micro-label">Rank {entry.rank}</span>
-                <h2>{entry.name}</h2>
-                <strong>{entry.xp.toLocaleString()} XP</strong>
-                <p>
-                  Level {entry.level} · {entry.completed} cases
-                </p>
-              </article>
-            ))}
-          </section>
+          <Reveal entrance>
+            <section aria-label="Top detectives" className="leaderboard-podium">
+              {result.podium.map((entry) => (
+                <article
+                  key={entry.key}
+                  className={
+                    "leaderboard-surface podium-card rank-" + entry.rank
+                  }
+                >
+                  <Medal aria-hidden="true" />
+                  <span className="micro-label">Rank {entry.rank}</span>
+                  <h2>{entry.name}</h2>
+                  <strong>{entry.xp.toLocaleString()} XP</strong>
+                  <p>
+                    Level {entry.level} · {entry.completed} cases
+                  </p>
+                </article>
+              ))}
+            </section>
+          </Reveal>
           {result.current && (
             <section className="leaderboard-surface current-rank">
               <UserRound aria-hidden="true" />

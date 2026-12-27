@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { basicSetup } from "codemirror";
 import { sql } from "@codemirror/lang-sql";
-import { EditorState, Prec } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { oneDark } from "@codemirror/theme-one-dark";
 
@@ -31,6 +31,8 @@ export function SqlEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const textSnapshot = useRef(initialValue);
+  const initialSchema = useRef(schema);
+  const schemaConfig = useRef(new Compartment());
   const callbacks = useRef({ onRun, onClear });
   useEffect(() => {
     callbacks.current = { onRun, onClear };
@@ -38,6 +40,7 @@ export function SqlEditor({
 
   useEffect(() => {
     if (!host.current) return;
+    const compartment = schemaConfig.current;
     const previousText = textSnapshot.current;
     view.current?.destroy();
     const editor = new EditorView({
@@ -48,7 +51,7 @@ export function SqlEditor({
           basicSetup,
           EditorView.lineWrapping,
           oneDark,
-          sql({ schema }),
+          compartment.of(sql({ schema: initialSchema.current })),
           Prec.high(
             keymap.of([
               {
@@ -74,11 +77,6 @@ export function SqlEditor({
               },
             ]),
           ),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
-              textSnapshot.current = update.state.doc.toString();
-            }
-          }),
           EditorView.theme({
             "&": {
               backgroundColor: "#11191d",
@@ -126,7 +124,13 @@ export function SqlEditor({
       if (view.current === editor) view.current = null;
       editorRef.current = null;
     };
-  }, [schema, initialValue, editorRef]);
+  }, [editorRef]);
+
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: schemaConfig.current.reconfigure(sql({ schema })),
+    });
+  }, [schema]);
 
   return (
     <div ref={host} className="sql-editor-host" aria-label="SQL query editor" />

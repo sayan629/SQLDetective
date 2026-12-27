@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -18,19 +19,40 @@ import { createProgress } from "@/lib/objectives/validation";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { loadPersistedGame } from "@/lib/supabase/progress";
-import type { GameSession } from "@/types/game";
+import {
+  SessionRestorer,
+  type SessionMode,
+  type SessionSnapshot,
+} from "@/lib/supabase/session-restorer";
+import type { GameSession, SubmissionChallenge } from "@/types/game";
 import type { InvestigationHint } from "@/types/hints";
 import type {
   InvestigationObjective,
   ObjectiveFeedback,
 } from "@/types/objectives";
 import type { QueryResult } from "@/types/sql-engine";
+import { validateBuiltinResult } from "@/app/actions/player-content";
+import {
+  deleteOwnAccount,
+  submitVerifiedObjective,
+} from "@/app/actions/objective-challenge";
 
-type SessionMode = "guest" | "loading" | "authenticated" | "error";
+export class SubmissionFailure extends Error {
+  constructor(
+    message: string,
+    public readonly keepRequest: boolean,
+  ) {
+    super(message);
+    this.name = "SubmissionFailure";
+  }
+}
+
 interface GameSessionContextValue {
   state: GameSession;
   mode: SessionMode;
   syncError: string;
+  retrySession: () => Promise<void>;
+  deleteAccount: (confirmation: string) => Promise<void>;
   recordQuery: (
     caseId: string,
     query: string,
@@ -45,86 +67,156 @@ interface GameSessionContextValue {
     objective: InvestigationObjective,
     objectives: readonly InvestigationObjective[],
     result: QueryResult,
+    challenge?: SubmissionChallenge,
   ) => Promise<ObjectiveFeedback>;
 }
 const GameSessionContext = createContext<GameSessionContextValue | null>(null);
+const SessionIdentityContext = createContext<{
+  userId: string | null;
+  mode: SessionMode;
+  retrySession: () => Promise<void>;
+} | null>(null);
 
 export function GameSessionProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [state, setState] = useState<GameSession>(createGameSession);
-  const stateRef = useRef(state);
-  const [mode, setMode] = useState<SessionMode>(
-    isSupabaseConfigured() ? "loading" : "guest",
+  const [snapshot, setSnapshot] = useState<SessionSnapshot>(() => ({
+    userId: null,
+    state: createGameSession(),
+    mode: isSupabaseConfigured() ? "loading" : "guest",
+    syncError: "",
+  }));
+  const [restorer] = useState(
+    () =>
+      new SessionRestorer(snapshot, {
+        empty: createGameSession,
+        publish: setSnapshot,
+        async verify(userId) {
+          // Supabase auth callbacks must return before another auth call begins.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          const { data, error } = await createClient().auth.getUser();
+          if (error) throw error;
+          if (data.user?.id !== userId)
+            throw new Error(
+              "Your session could not be verified. Please retry.",
+            );
+        },
+        load: (userId) => loadPersistedGame(createClient(), userId),
+      }),
   );
-  const modeRef = useRef(mode);
-  const [syncError, setSyncError] = useState("");
-  const setSessionMode = (next: SessionMode) => {
-    modeRef.current = next;
-    setMode(next);
-  };
-  const apply = useCallback((change: (current: GameSession) => GameSession) => {
-    const next = change(stateRef.current);
-    stateRef.current = next;
-    setState(next);
-  }, []);
-  const refresh = useCallback(async () => {
-    const next = await loadPersistedGame(createClient());
-    stateRef.current = next;
-    setState(next);
-    setSyncError("");
-  }, []);
+  const authRevision = useRef(0);
+  const restoration = useRef<{
+    revision: number;
+    ticket: number;
+    token: symbol;
+    promise: Promise<void>;
+  } | null>(null);
+  const { state, mode, syncError, userId } = snapshot;
+  const assertCurrent = useCallback(
+    (ticket: number) => {
+      if (!restorer.isCurrent(ticket))
+        throw new Error("Your session changed. Please retry.");
+    },
+    [restorer],
+  );
+  const retrySession = useCallback((): Promise<void> => {
+    if (!isSupabaseConfigured()) return Promise.resolve();
+    const revision = authRevision.current;
+    const ticket = restorer.ticket();
+    if (
+      restoration.current?.revision === revision &&
+      restoration.current.ticket === ticket
+    )
+      return restoration.current.promise;
+    const token = Symbol();
+    const promise = (async () => {
+      try {
+        await Promise.resolve();
+        const { data, error } = await createClient().auth.getSession();
+        if (revision !== authRevision.current || !restorer.isCurrent(ticket))
+          return;
+        if (error) throw error;
+        const id = data.session?.user.id ?? null;
+        if (
+          id &&
+          restorer.snapshot.userId === id &&
+          restorer.snapshot.mode === "authenticated" &&
+          restorer.snapshot.syncError
+        )
+          await restorer.refresh();
+        else await restorer.observe(id);
+      } catch (error) {
+        if (revision === authRevision.current && restorer.isCurrent(ticket))
+          restorer.unavailable(error);
+      } finally {
+        if (restoration.current?.token === token) restoration.current = null;
+      }
+    })();
+    restoration.current = { revision, ticket, token, promise };
+    return promise;
+  }, [restorer]);
+  const deleteAccount = useCallback(
+    async (confirmation: string) => {
+      const ticket = restorer.ticket();
+      const result = await deleteOwnAccount(confirmation);
+      if (!result.ok) throw new Error(result.message);
+      if (restorer.isCurrent(ticket)) await restorer.observe(null);
+    },
+    [restorer],
+  );
+  const apply = useCallback(
+    (change: (current: GameSession) => GameSession) => {
+      restorer.update(change);
+    },
+    [restorer],
+  );
+  const refresh = useCallback(() => restorer.refresh(), [restorer]);
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
     const supabase = createClient();
     let active = true;
-    async function restore() {
-      try {
-        const { data, error } = await supabase.auth.getUser();
-        if (!active) return;
-        if (error || !data.user) {
-          const empty = createGameSession();
-          stateRef.current = empty;
-          setState(empty);
-          setSessionMode("guest");
-          return;
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (!active || event === "INITIAL_SESSION") return;
+        if (
+          [
+            "SIGNED_IN",
+            "SIGNED_OUT",
+            "USER_UPDATED",
+            "TOKEN_REFRESHED",
+          ].includes(event) &&
+          (event === "SIGNED_OUT" || session?.user.id)
+        ) {
+          authRevision.current++;
+          void restorer
+            .observe(event === "SIGNED_OUT" ? null : (session?.user.id ?? null))
+            .catch(() => undefined);
         }
-        await refresh();
-        if (active) setSessionMode("authenticated");
-      } catch (cause) {
-        if (active) {
-          setSyncError(
-            cause instanceof Error
-              ? cause.message
-              : "Saved progress could not be loaded.",
-          );
-          setSessionMode("error");
-        }
-      }
-    }
-    void restore();
-    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
-      if (
-        event === "SIGNED_IN" ||
-        event === "SIGNED_OUT" ||
-        event === "USER_UPDATED"
-      )
-        setTimeout(() => {
-          if (active) void restore();
-        }, 0);
-    });
+      },
+    );
+    void retrySession();
+    const online = () => {
+      void retrySession();
+    };
+    window.addEventListener("online", online);
     return () => {
       active = false;
+      restorer.stop();
       listener.subscription.unsubscribe();
+      window.removeEventListener("online", online);
     };
-  }, [refresh]);
+  }, [restorer, retrySession]);
   const recordQuery = useCallback(
     async (caseId: string, query: string, successful: boolean) => {
-      if (modeRef.current === "loading" || modeRef.current === "error")
+      const ticket = restorer.ticket();
+      if (
+        restorer.snapshot.mode === "loading" ||
+        restorer.snapshot.mode === "error"
+      )
         throw new Error("Saved progress is not ready. Please retry shortly.");
-      if (modeRef.current === "guest") {
+      if (restorer.snapshot.mode === "guest") {
         apply((current) =>
           recordSqlAttempt(current, caseId, query, successful),
         );
@@ -138,6 +230,7 @@ export function GameSessionProvider({
       const fingerprint = Array.from(new Uint8Array(bytes), (byte) =>
         byte.toString(16).padStart(2, "0"),
       ).join("");
+      assertCurrent(ticket);
       const { error } = await createClient().rpc("record_query_attempt", {
         p_case_id: caseId,
         p_fingerprint: fingerprint,
@@ -145,9 +238,8 @@ export function GameSessionProvider({
         p_join: /\bjoin\b/i.test(normalized),
       });
       if (error) throw new Error(error.message);
-      await refresh();
     },
-    [apply, refresh],
+    [apply, restorer, assertCurrent],
   );
   const reveal = useCallback(
     async (
@@ -155,9 +247,15 @@ export function GameSessionProvider({
       hints: readonly InvestigationHint[],
       hintId: string,
     ) => {
-      if (modeRef.current === "loading" || modeRef.current === "error")
+      const ticket = restorer.ticket();
+      if (
+        restorer.snapshot.mode === "loading" ||
+        restorer.snapshot.mode === "error"
+      )
         throw new Error("Saved progress is not ready. Please retry shortly.");
-      if (modeRef.current === "guest") {
+      if (restorer.snapshot.mode === "guest") {
+        if (caseId.startsWith("managed-"))
+          throw new Error("Sign in to reveal hints for published case files.");
         apply((current) => recordHintReveal(current, caseId, hints, hintId));
         return;
       }
@@ -171,33 +269,75 @@ export function GameSessionProvider({
         p_hint_id: hintId,
       });
       if (error) throw new Error(error.message);
+      assertCurrent(ticket);
       await refresh();
+      assertCurrent(ticket);
     },
-    [apply, refresh],
+    [apply, refresh, restorer, assertCurrent],
   );
   const submit = useCallback(
     async (
       objective: InvestigationObjective,
       objectives: readonly InvestigationObjective[],
       result: QueryResult,
+      challenge?: SubmissionChallenge,
     ): Promise<ObjectiveFeedback> => {
-      if (modeRef.current === "loading" || modeRef.current === "error")
+      const ticket = restorer.ticket();
+      if (
+        restorer.snapshot.mode === "loading" ||
+        restorer.snapshot.mode === "error"
+      )
         throw new Error("Saved progress is not ready. Please retry shortly.");
-      if (modeRef.current === "authenticated") {
-        const { data, error } = await createClient().rpc(
-          "submit_objective_result",
-          {
-            p_case_id: objective.caseId,
-            p_objective_id: objective.id,
-            p_columns: result.columns,
-            p_rows: result.rows,
-            p_truncated: result.truncated,
-          },
-        );
-        if (error) throw new Error(error.message);
+      if (
+        restorer.snapshot.mode === "guest" &&
+        objective.caseId.startsWith("managed-")
+      )
+        throw new Error("Sign in to validate published case objectives.");
+      if (restorer.snapshot.mode === "authenticated") {
+        if (!challenge)
+          throw new SubmissionFailure(
+            "Request an objective challenge first.",
+            false,
+          );
+        const response = await submitVerifiedObjective({
+          ...challenge,
+          caseId: objective.caseId,
+          objectiveId: objective.id,
+          columns: result.columns,
+          rows: result.rows,
+          truncated: result.truncated,
+        });
+        assertCurrent(ticket);
+        if (!response.ok) throw new SubmissionFailure(response.message, true);
+        const data = response.result;
+        if (
+          ![
+            "correct",
+            "case-solved",
+            "incorrect",
+            "incomplete",
+            "empty",
+            "locked",
+            "already-completed",
+          ].includes(data.outcome)
+        ) {
+          const message =
+            data.outcome === "rate_limited"
+              ? `Submission limit reached. Retry in ${data.retry_after_seconds ?? 60} seconds.`
+              : data.outcome === "submission_busy"
+                ? "Submission is busy. Retry the same result."
+                : data.outcome === "truncated"
+                  ? "Narrow the query to return an uncapped result."
+                  : "This submission is unavailable. Check the result and retry.";
+          throw new SubmissionFailure(
+            message,
+            data.outcome === "submission_busy" ||
+              data.outcome === "rate_limited",
+          );
+        }
         await refresh();
-        const outcome =
-          typeof data?.outcome === "string" ? data.outcome : "incorrect";
+        assertCurrent(ticket);
+        const outcome = data.outcome;
         const messages: Record<string, string> = {
           correct:
             "Evidence confirmed and saved. The next objective is available.",
@@ -214,17 +354,24 @@ export function GameSessionProvider({
           outcome: outcome as ObjectiveFeedback["outcome"],
           message: messages[outcome] ?? messages.incorrect,
           progress:
-            stateRef.current.cases[objective.caseId]?.progress ??
+            restorer.snapshot.state.cases[objective.caseId]?.progress ??
             createProgress(objective.caseId),
         };
       }
       let feedback: ObjectiveFeedback | null = null;
+      const outcome = await validateBuiltinResult(
+        objective.caseId,
+        objective.id,
+        result,
+      );
+      assertCurrent(ticket);
       apply((current) => {
         const update = recordObjectiveSubmission(
           current,
           objective,
           objectives,
           result,
+          outcome,
         );
         feedback = update.feedback;
         return update.state;
@@ -233,19 +380,51 @@ export function GameSessionProvider({
         throw new Error("Objective submission did not return feedback");
       return feedback;
     },
-    [apply, refresh],
+    [apply, refresh, restorer, assertCurrent],
+  );
+  const value = useMemo(
+    () => ({
+      state,
+      mode,
+      syncError,
+      retrySession,
+      deleteAccount,
+      recordQuery,
+      reveal,
+      submit,
+    }),
+    [
+      state,
+      mode,
+      syncError,
+      retrySession,
+      deleteAccount,
+      recordQuery,
+      reveal,
+      submit,
+    ],
+  );
+  const identity = useMemo(
+    () => ({ userId, mode, retrySession }),
+    [userId, mode, retrySession],
   );
   return (
-    <GameSessionContext.Provider
-      value={{ state, mode, syncError, recordQuery, reveal, submit }}
-    >
-      {children}
-    </GameSessionContext.Provider>
+    <SessionIdentityContext.Provider value={identity}>
+      <GameSessionContext.Provider value={value}>
+        {children}
+      </GameSessionContext.Provider>
+    </SessionIdentityContext.Provider>
   );
 }
 
 export function useGameSession(): GameSessionContextValue {
   const context = useContext(GameSessionContext);
+  if (!context) throw new Error("GameSessionProvider is missing");
+  return context;
+}
+
+export function useSessionIdentity() {
+  const context = useContext(SessionIdentityContext);
   if (!context) throw new Error("GameSessionProvider is missing");
   return context;
 }

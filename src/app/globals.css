@@ -11,6 +11,10 @@
   --accent: #e3b56c;
   --accent-hover: #f0c787;
   --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --panel-stroke: #ffffff29;
+  --panel-highlight: #ffffff17;
+  --interaction-time: 160ms;
+  --interaction-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
@@ -572,7 +576,7 @@ body::before {
     0 24px 60px #0008,
     0 0 48px #ce9b5014,
     inset 0 1px #ffffff3b;
-  animation: artwork-float 8s ease-in-out infinite;
+  animation: artwork-float 1.8s ease-in-out 1;
 }
 @keyframes artwork-float {
   0%,
@@ -580,7 +584,7 @@ body::before {
     translate: 0 0;
   }
   50% {
-    translate: 0 -6px;
+    translate: 0 -3px;
   }
 }
 .hero-visual {
@@ -602,16 +606,22 @@ body::before {
     transparent 64%
   );
   background-size: 250% 100%;
-  animation: scan 12s ease-in-out infinite;
+  opacity: 0;
+  background-position: 100% 0;
+  animation: scan 2.4s ease-in-out 1;
 }
 @keyframes scan {
-  0%,
-  60%,
-  100% {
+  0% {
     background-position: 100% 0;
+    opacity: 0;
   }
-  80% {
+  15%,
+  75% {
+    opacity: 1;
+  }
+  100% {
     background-position: 0 0;
+    opacity: 0;
   }
 }
 .evidence-marker {
@@ -1773,7 +1783,6 @@ body::before {
     box-shadow 0.2s ease;
 }
 .archive-card:hover {
-  transform: translateY(-4px);
   border-color: #e3b56c77;
   box-shadow: 0 20px 42px #0005;
 }
@@ -3829,6 +3838,9 @@ body::before {
   border-radius: 6px;
   padding: 8px 12px;
 }
+.admin-actions .button-primary {
+  color: #201a12;
+}
 .managed-cover {
   width: 100%;
   height: auto;
@@ -3914,6 +3926,110 @@ body::before {
   .admin-start .button {
     justify-content: center;
     text-align: center;
+  }
+}
+
+/* Shared surface depth and interaction feedback */
+:is(
+  .auth-panel,
+  .profile-strip,
+  .dashboard-card,
+  .dashboard-session-summary,
+  .archive-card,
+  .briefing-card,
+  .leaderboard-surface,
+  .admin-advanced,
+  .admin-review
+) {
+  border-color: var(--panel-stroke);
+}
+:is(
+  .auth-panel,
+  .profile-strip,
+  .dashboard-card,
+  .dashboard-session-summary,
+  .archive-card,
+  .briefing-card,
+  .leaderboard-surface
+) {
+  box-shadow:
+    0 14px 34px #0003,
+    inset 0 1px var(--panel-highlight);
+}
+.podium-card.rank-1 {
+  border-color: #b99453;
+}
+.micro-label,
+.case-index {
+  line-height: 1.45;
+}
+.progress-track span {
+  transition: width 240ms var(--interaction-ease);
+}
+.button,
+.case-card,
+.archive-card,
+.objective-choice,
+.hint-toggle,
+.hint-reveal-button,
+.admin-advanced summary {
+  transition:
+    background-color var(--interaction-time) var(--interaction-ease),
+    border-color var(--interaction-time) var(--interaction-ease),
+    box-shadow var(--interaction-time) var(--interaction-ease),
+    color var(--interaction-time) var(--interaction-ease);
+}
+.button,
+.case-card {
+  transition:
+    transform var(--interaction-time) var(--interaction-ease),
+    background-color var(--interaction-time) var(--interaction-ease),
+    border-color var(--interaction-time) var(--interaction-ease),
+    box-shadow var(--interaction-time) var(--interaction-ease);
+}
+.button:disabled {
+  transform: none;
+  box-shadow: none;
+}
+:is(a, button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+:is(.archive-search, .archive-select, .leaderboard-search):focus-within {
+  border-color: var(--accent);
+}
+.workspace-sidebar,
+.objective-feedback,
+.session-achievements[open] ul,
+.admin-advanced[open] > :not(summary) {
+  animation: surface-appear 180ms var(--interaction-ease) both;
+}
+@keyframes surface-appear {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.admin-advanced:focus-within > :not(summary) {
+  animation: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .admin-advanced summary:hover,
+  .hint-toggle:hover {
+    color: var(--accent-hover);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-sidebar,
+  .objective-feedback,
+  .session-achievements[open] ul,
+  .admin-advanced[open] > :not(summary) {
+    animation: none !important;
+  }
+  .progress-track span {
+    transition: none;
   }
 }
 

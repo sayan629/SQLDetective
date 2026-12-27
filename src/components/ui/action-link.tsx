@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { cx } from "@/lib/utils";
+import { motionEase, motionTiming } from "@/components/shared/motion-presets";
 
 const MotionLink = motion.create(Link);
 
@@ -25,7 +26,7 @@ export function ActionLink({
       )}
       whileHover={reduced ? undefined : { y: -2 }}
       whileTap={reduced ? undefined : { scale: 0.98, y: 0 }}
-      transition={{ duration: 0.16 }}
+      transition={{ duration: motionTiming.interaction, ease: motionEase }}
     >
       {children}
     </MotionLink>

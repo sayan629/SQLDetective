@@ -22,6 +22,26 @@ const browser = spawn(
 );
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let socket;
+const diagnostics = [];
+const record = (kind, detail) => {
+  const entry = `${kind}: ${String(detail)
+    .replace(
+      /([?&](?:id|token|key|code|access_token)=)[^\s'"&]+/gi,
+      "$1[redacted]",
+    )
+    .slice(0, 1200)}`;
+  if (diagnostics.at(-1) === entry) return;
+  diagnostics.push(entry);
+  if (diagnostics.length > 100) diagnostics.shift();
+};
+const safeUrl = (value = "") => {
+  try {
+    const url = new URL(value);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return "[unavailable URL]";
+  }
+};
 try {
   let pages;
   for (let attempt = 0; attempt < 80; attempt++) {
@@ -42,29 +62,126 @@ try {
   });
   let id = 0;
   const pending = new Map();
+  const requests = new Map();
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
+    const params = message.params;
+    if (message.method === "Runtime.exceptionThrown")
+      record(
+        "exception",
+        params.exceptionDetails.exception?.description ??
+          params.exceptionDetails.text,
+      );
+    if (
+      message.method === "Runtime.consoleAPICalled" &&
+      ["error", "warning", "assert"].includes(params.type)
+    )
+      record(
+        `console ${params.type}`,
+        params.args
+          .map((arg) => arg.description ?? arg.value ?? arg.type)
+          .join(" "),
+      );
+    if (
+      message.method === "Log.entryAdded" &&
+      ["error", "warning"].includes(params.entry.level)
+    )
+      record(`log ${params.entry.level}`, params.entry.text);
+    if (message.method === "Network.requestWillBeSent")
+      requests.set(
+        `${message.sessionId ?? "page"}:${params.requestId}`,
+        safeUrl(params.request.url),
+      );
+    if (message.method === "Network.loadingFailed") {
+      const key = `${message.sessionId ?? "page"}:${params.requestId}`;
+      record(
+        "network failure",
+        `${requests.get(key) ?? "unknown request"} ${params.errorText}`,
+      );
+    }
+    if (
+      message.method === "Network.responseReceived" &&
+      /\/duckdb\//.test(params.response.url)
+    )
+      record(
+        "DuckDB response",
+        `${safeUrl(params.response.url)} ${params.response.status} ${params.response.mimeType}`,
+      );
+    if (
+      message.method === "Network.responseReceived" &&
+      params.response.status >= 400
+    )
+      record(
+        "HTTP error",
+        `${safeUrl(params.response.url)} ${params.response.status}`,
+      );
+    if (message.method === "Target.attachedToTarget") {
+      record(
+        "target",
+        `${params.targetInfo.type} ${safeUrl(params.targetInfo.url)}`,
+      );
+      if (params.targetInfo.type === "worker") {
+        for (const method of [
+          "Runtime.enable",
+          "Log.enable",
+          "Network.enable",
+        ]) {
+          void call(method, {}, params.sessionId).catch((error) =>
+            record("worker diagnostics", error.message),
+          );
+        }
+      }
+    }
     const resolve = pending.get(message.id);
     if (resolve) {
       pending.delete(message.id);
-      resolve(message.result);
+      if (message.error) resolve.reject(new Error(message.error.message));
+      else resolve.resolve(message.result);
     }
   };
-  const call = (method, params = {}) =>
-    new Promise((resolve) => {
+  const call = (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
       const next = ++id;
-      pending.set(next, resolve);
-      socket.send(JSON.stringify({ id: next, method, params }));
+      pending.set(next, { resolve, reject });
+      socket.send(
+        JSON.stringify({
+          id: next,
+          method,
+          params,
+          ...(sessionId ? { sessionId } : {}),
+        }),
+      );
     });
   const evaluate = async (expression) =>
     (await call("Runtime.evaluate", { expression, returnByValue: true })).result
       .value;
+  await call("Runtime.enable");
+  await call("Log.enable");
+  await call("Network.enable");
+  await call("Target.setAutoAttach", {
+    autoAttach: true,
+    waitForDebuggerOnStart: false,
+    flatten: true,
+  });
+  await call("Page.enable");
   const until = async (expression, timeoutMs = 60000) => {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       const value = await evaluate(expression);
       if (value) return value;
       await wait(150);
+    }
+    try {
+      record(
+        "page snapshot",
+        JSON.stringify(
+          await evaluate(
+            `({readyState:document.readyState,status:document.querySelector('.engine-status')?.textContent,loadError:document.querySelector('.workspace-load-error')?.textContent,resources:performance.getEntriesByType('resource').filter(r=>r.name.includes('/_next/')||r.name.includes('/duckdb/')).slice(-15).map(r=>({path:new URL(r.name).pathname,duration:Math.round(r.duration)}))})`,
+          ),
+        ),
+      );
+    } catch {
+      /* The page may have navigated away. */
     }
     throw Error(`Timed out waiting for ${expression}`);
   };
@@ -147,6 +264,84 @@ try {
   }
   await openCase("silent-platform");
   console.log("PASS editor, engine initialization, schema explorer");
+  // Exercise CodeMirror's history with a document larger than its viewport.
+  await setEditor("SELECT 1");
+  async function editorShortcut(key, code, modifiers, windowsVirtualKeyCode) {
+    await call("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key,
+      code,
+      modifiers,
+      windowsVirtualKeyCode,
+    });
+    await call("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key,
+      code,
+      modifiers,
+      windowsVirtualKeyCode,
+    });
+  }
+  await call("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "x",
+    code: "KeyX",
+    text: "x",
+    windowsVirtualKeyCode: 88,
+  });
+  await call("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "x",
+    code: "KeyX",
+    windowsVirtualKeyCode: 88,
+  });
+  await until(
+    "document.querySelector('.cm-content')?.textContent.includes('SELECT 1x')",
+  );
+  await editorShortcut("z", "KeyZ", 2, 90);
+  await until(
+    "!document.querySelector('.cm-content')?.textContent.includes('SELECT 1x')",
+    5000,
+  );
+  await editorShortcut("y", "KeyY", 2, 89);
+  await until(
+    "document.querySelector('.cm-content')?.textContent.includes('SELECT 1x')",
+    5000,
+  );
+  await call("Input.insertText", {
+    text: "\n-- large draft".repeat(3000) + "\nSELECT 123 AS marker",
+  });
+  await until(
+    "document.querySelector('.cm-content')?.textContent.includes('marker')",
+  );
+  await setEditor("SELECT * FROM s");
+  await editorShortcut(" ", "Space", 2, 32);
+  await until(
+    "document.querySelector('.cm-tooltip-autocomplete')?.textContent.includes('suspects')",
+  );
+  await editorShortcut("Escape", "Escape", 0, 27);
+  console.log("PASS large editor draft, undo/redo and schema autocomplete");
+  await setEditor("SELECT 42 AS preserved_draft");
+  await evaluate(
+    "window.__originalSetTimeout = window.setTimeout; window.setTimeout = function(fn, ms, ...args) { return window.__originalSetTimeout(fn, ms === 30000 ? 0 : ms, ...args); }",
+  );
+  await evaluate(
+    "document.querySelector('.workspace-editor-actions button:last-child').click()",
+  );
+  await until("document.querySelector('.workspace-load-error') !== null");
+  await evaluate(
+    "window.setTimeout = window.__originalSetTimeout; document.querySelector('.workspace-load-error button').click()",
+  );
+  await until(
+    "document.querySelector('.workspace-toolbar .engine-status')?.textContent.includes('Ready')",
+  );
+  assert.equal(
+    (
+      await evaluate("document.querySelector('.cm-content').textContent")
+    ).trim(),
+    "SELECT 42 AS preserved_draft",
+  );
+  console.log("PASS draft preserved after worker timeout and recovery");
   const clickCheck = async () => {
     const previous = await evaluate(
       "document.querySelector('.objective-feedback')?.textContent || ''",
@@ -433,6 +628,17 @@ try {
   );
   console.log("PASS sidebar collapse and expand");
   await evaluate("document.querySelector('.workspace-resizer').focus()");
+  await call("Runtime.evaluate", {
+    expression:
+      "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+    awaitPromise: true,
+  });
+  assert.equal(
+    await evaluate(
+      "document.activeElement === document.querySelector('.workspace-resizer')",
+    ),
+    true,
+  );
   await call("Input.dispatchKeyEvent", {
     type: "keyDown",
     key: "ArrowRight",
@@ -445,6 +651,9 @@ try {
     code: "ArrowRight",
     windowsVirtualKeyCode: 39,
   });
+  await until(
+    "document.querySelector('.workspace-resizer').getAttribute('aria-valuenow') === '301'",
+  );
   assert.equal(
     await evaluate(
       "document.querySelector('.workspace-resizer').getAttribute('aria-valuenow')",
@@ -563,6 +772,14 @@ try {
     }
     console.log(`PASS ${label} layout`);
   }
+} catch (error) {
+  console.error("SQL browser test failed:", error);
+  console.error(
+    "Recent browser diagnostics:\n" +
+      (diagnostics.join("\n") ||
+        "No browser errors or DuckDB responses captured."),
+  );
+  throw error;
 } finally {
   socket?.close();
   browser.kill();

@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
+import { motionEase, motionTiming } from "@/components/shared/motion-presets";
 const MotionLink = motion.create(Link);
 import {
   ArrowUpRight,
@@ -10,12 +11,8 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import {
-  caseFiles,
-  type CaseFile,
-  type CaseDifficulty,
-  type CaseStatus,
-} from "@/data/cases";
+import { type CaseDifficulty, type CaseStatus } from "@/data/cases";
+import type { CaseCard } from "@/lib/case-catalog";
 
 const difficulties: readonly (CaseDifficulty | "All difficulties")[] = [
   "All difficulties",
@@ -38,11 +35,7 @@ const statusLabel: Record<CaseStatus, string> = {
   completed: "Completed",
 };
 
-export function CaseLibrary({
-  files = caseFiles,
-}: {
-  files?: readonly CaseFile[];
-}) {
+export function CaseLibrary({ files }: { files: readonly CaseCard[] }) {
   const reduced = useReducedMotion();
   const [query, setQuery] = useState("");
   const [difficulty, setDifficulty] = useState<
@@ -118,7 +111,7 @@ export function CaseLibrary({
         </div>
       </div>
       <div className="archive-results" role="status" aria-live="polite">
-        Showing {results.length} of {caseFiles.length} case files
+        Showing {results.length} of {files.length} case files
       </div>
       {results.length ? (
         <div className="archive-grid">
@@ -130,8 +123,12 @@ export function CaseLibrary({
               initial={reduced ? false : { opacity: 0, y: 12 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.1 }}
-              transition={{ duration: 0.35, delay: reduced ? 0 : index * 0.04 }}
-              whileHover={reduced ? undefined : { y: -4 }}
+              transition={{
+                duration: reduced ? 0 : motionTiming.reveal,
+                ease: motionEase,
+                delay: reduced ? 0 : Math.min(index, 5) * motionTiming.stagger,
+              }}
+              whileHover={reduced ? undefined : { y: -3 }}
             >
               <div className="archive-card-art" aria-hidden="true">
                 <span>0{index + 1}</span>
@@ -163,7 +160,7 @@ export function CaseLibrary({
                   </span>
                   <span>
                     <Database size={14} aria-hidden="true" />{" "}
-                    {file.evidence.length} evidence sets
+                    {file.evidenceCount} evidence sets
                   </span>
                   <ArrowUpRight size={17} aria-hidden="true" />
                 </div>

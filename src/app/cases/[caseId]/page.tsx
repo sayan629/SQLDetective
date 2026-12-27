@@ -15,16 +15,14 @@ import {
 } from "lucide-react";
 import { caseFiles, getCaseFile } from "@/data/cases";
 import {
-  managedCaseDocument,
+  managedCaseBriefing,
   publishedCaseVersionForSlug,
 } from "@/lib/supabase/managed-cases";
-import { managedRuntime } from "@/lib/managed-runtime";
 
 async function resolveCase(id: string) {
   const existing = getCaseFile(id);
   if (existing) return existing;
-  const document = await managedCaseDocument(id);
-  return document ? managedRuntime(id, document).caseFile : undefined;
+  return (await managedCaseBriefing(id)) ?? undefined;
 }
 
 export function generateStaticParams() {

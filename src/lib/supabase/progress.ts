@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getCaseObjectives } from "@/data/objectives";
+import { getCaseObjectives } from "@/data/player-objectives";
 import { createCaseSession } from "@/lib/game/session";
 import type { CaseSession, GameSession } from "@/types/game";
 
@@ -35,6 +35,7 @@ interface AchievementRow {
 
 export async function loadPersistedGame(
   client: SupabaseClient,
+  userId: string,
 ): Promise<GameSession> {
   const [casesResponse, objectivesResponse, achievementsResponse] =
     await Promise.all([
@@ -42,13 +43,18 @@ export async function loadPersistedGame(
         .from("case_progress")
         .select(
           "case_id,status,score,xp_earned,sql_attempts,validation_attempts,hint_count,objective_points,hint_points,query_points,completion_points,completion_hints_used,completion_sql_attempts,completion_validation_attempts,completion_objectives",
-        ),
+        )
+        .eq("user_id", userId),
       client
         .from("objective_progress")
         .select(
           "case_id,objective_id,status,hints_revealed,validation_attempts,xp_awarded",
-        ),
-      client.from("user_achievements").select("achievement_id,case_id"),
+        )
+        .eq("user_id", userId),
+      client
+        .from("user_achievements")
+        .select("achievement_id,case_id")
+        .eq("user_id", userId),
     ]);
   const error =
     casesResponse.error ??
@@ -58,12 +64,33 @@ export async function loadPersistedGame(
   const caseRows = (casesResponse.data ?? []) as CaseRow[];
   const objectiveRows = (objectivesResponse.data ?? []) as ObjectiveRow[];
   const achievementRows = (achievementsResponse.data ?? []) as AchievementRow[];
+  return reconstructGame(caseRows, objectiveRows, achievementRows);
+}
+
+function groupByCase<T extends { case_id: string | null }>(
+  rows: T[],
+): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    if (row.case_id === null) continue;
+    const group = groups.get(row.case_id);
+    if (group) group.push(row);
+    else groups.set(row.case_id, [row]);
+  }
+  return groups;
+}
+
+export function reconstructGame(
+  caseRows: CaseRow[],
+  objectiveRows: ObjectiveRow[],
+  achievementRows: AchievementRow[],
+): GameSession {
+  const objectivesByCase = groupByCase(objectiveRows);
+  const achievementsByCase = groupByCase(achievementRows);
   const cases: Record<string, CaseSession> = {};
   for (const row of caseRows) {
     const initial = createCaseSession(row.case_id);
-    const objectives = objectiveRows.filter(
-      (item) => item.case_id === row.case_id,
-    );
+    const objectives = objectivesByCase.get(row.case_id) ?? [];
     const completed = objectives.filter((item) => item.status === "completed");
     const definitions = getCaseObjectives(row.case_id);
     const discoveredEvidenceIds = completed.flatMap(
@@ -110,7 +137,13 @@ export async function loadPersistedGame(
         ),
       },
       objectiveXp,
-      caseXp: score ? 200 : 0,
+      caseXp: score
+        ? Math.max(
+            0,
+            row.xp_earned -
+              Object.values(objectiveXp).reduce((sum, xp) => sum + xp, 0),
+          )
+        : 0,
       completion: score
         ? {
             score,
@@ -122,9 +155,9 @@ export async function loadPersistedGame(
             xpEarned: row.xp_earned,
           }
         : null,
-      unlockedAchievementIds: achievementRows
-        .filter((item) => item.case_id === row.case_id)
-        .map((item) => item.achievement_id),
+      unlockedAchievementIds: (achievementsByCase.get(row.case_id) ?? []).map(
+        (item) => item.achievement_id,
+      ),
     };
   }
   return {

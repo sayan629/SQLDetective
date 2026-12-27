@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
+import { motionEase, motionTiming } from "@/components/shared/motion-presets";
 
 const items = {
   hidden: { opacity: 0, y: 12 },
@@ -16,7 +17,7 @@ export function HeroCopy({ children }: { children: React.ReactNode }) {
       animate="shown"
       variants={{
         hidden: {},
-        shown: { transition: { staggerChildren: 0.08 } },
+        shown: { transition: { staggerChildren: motionTiming.stagger } },
       }}
     >
       {Array.isArray(children)
@@ -24,7 +25,7 @@ export function HeroCopy({ children }: { children: React.ReactNode }) {
             <motion.div
               key={index}
               variants={items}
-              transition={{ duration: 0.4 }}
+              transition={{ duration: motionTiming.reveal, ease: motionEase }}
             >
               {child}
             </motion.div>

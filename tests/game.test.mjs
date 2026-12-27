@@ -203,7 +203,7 @@ test("hints and incorrect checks affect rewards without changing validation", ()
   );
 });
 
-test("SQL attempts stay separate from score; explorer and JOIN awards are once-only", () => {
+test("SQL attempts stay separate from score and cannot award objective badges", () => {
   let state = createGameSession();
   state = recordSqlAttempt(
     state,
@@ -223,8 +223,8 @@ test("SQL attempts stay separate from score; explorer and JOIN awards are once-o
   assert.equal(current.metrics.sqlAttempts, 11);
   assert.equal(current.metrics.successfulQueries, 10);
   assert.equal(current.metrics.joinQueries, 3);
-  assert.ok(state.unlockedAchievementIds.includes("sql-explorer"));
-  assert.ok(state.unlockedAchievementIds.includes("join-specialist"));
+  assert.equal(state.unlockedAchievementIds.includes("sql-explorer"), false);
+  assert.equal(state.unlockedAchievementIds.includes("join-specialist"), false);
   const repeated = recordSqlAttempt(
     state,
     "harbor",
@@ -235,7 +235,7 @@ test("SQL attempts stay separate from score; explorer and JOIN awards are once-o
   assert.equal(
     repeated.unlockedAchievementIds.filter((id) => id === "join-specialist")
       .length,
-    1,
+    0,
   );
   assert.equal(calculateCaseScore(3, 3, 0, current.metrics, true).total, 1000);
 });
