@@ -31,14 +31,16 @@ const copy = {
 export function AuthForm({
   mode,
   initialError = "",
+  initialMessage = "",
 }: {
   mode: Mode;
   initialError?: string;
+  initialMessage?: string;
 }) {
   const router = useRouter();
   const configured = isSupabaseConfigured();
   const [showPassword, setShowPassword] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState(initialError);
@@ -81,7 +83,7 @@ export function AuthForm({
             password,
             options: {
               data: { full_name: fullName },
-              emailRedirectTo: `${window.location.origin}/auth/callback?next=/account`,
+              emailRedirectTo: `${window.location.origin}/auth/callback?next=/account&flow=signup`,
             },
           },
         );
